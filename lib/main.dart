@@ -91,12 +91,9 @@ class _MyAppState extends State<MyApp> {
         ),
       ),
       home: const SplashScreen(),
-      //const LoginScreen(),
-      //const ProviderShell(),
       routes: AppRoutes.routes,
       builder: (context, child) {
         final mediaQuery = MediaQuery.of(context);
-
         return MediaQuery(
           data: mediaQuery.copyWith(
             textScaler: mediaQuery.textScaler.clamp(

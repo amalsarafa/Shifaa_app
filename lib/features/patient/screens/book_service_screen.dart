@@ -4,6 +4,7 @@ import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/features/patient/screens/provider_profile_screen.dart';
 import 'package:my_first_app/features/patient/services/address_model.dart';
 import 'package:my_first_app/features/patient/services/availability_repository.dart';
+import 'package:my_first_app/features/patient/services/medical_record_repository.dart';
 import 'package:my_first_app/features/patient/services/patient_repository.dart';
 import 'package:my_first_app/features/patient/services/service_models.dart';
 import 'package:my_first_app/features/patient/widgets/app_button.dart';
@@ -742,6 +743,42 @@ class _BookServiceScreenState extends State<BookServiceScreen> {
     );
   }
 
+  /// سطر تذكير صغير، يظهر فقط والسجل الطبي فارغ (ويختفي بعد الحفظ)
+  Widget _medicalHint() {
+    return ValueListenableBuilder<MedicalRecord>(
+      valueListenable: MedicalRecordRepository.current,
+      builder: (context, record, _) {
+        if (!record.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'السجل الطبي: غير مضاف',
+                  style: TextStyle(fontSize: 12, color: AppColors.neutralDark),
+                ),
+              ),
+              TextButton(
+                onPressed: () =>
+                    Navigator.pushNamed(context, 'EditMedicalRecord'),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.primary700,
+                  minimumSize: const Size(44, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                child: const Text(
+                  'إضافة',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   // ───────────────────────── الملاحظات ─────────────────────────
   Widget _notesSection() {
     OutlineInputBorder border() => OutlineInputBorder(
@@ -893,6 +930,7 @@ class _BookServiceScreenState extends State<BookServiceScreen> {
               _timeSection(),
               const SizedBox(height: 16),
               _addressSection(),
+              _medicalHint(),
               const SizedBox(height: 16),
               _notesSection(),
             ],

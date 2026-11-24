@@ -6,6 +6,7 @@ import 'package:my_first_app/core/widgets/success_check.dart';
 import 'package:my_first_app/features/patient/services/address_model.dart';
 import 'package:my_first_app/features/patient/services/patient_repository.dart';
 import 'package:my_first_app/features/patient/widgets/app_button.dart';
+import 'package:my_first_app/features/provider/widgets/provider_dialog.dart';
 
 /// إضافة عنوان جديد، أو تعديل عنوان (نرسل رقمه في arguments)
 class AddressFormScreen extends StatefulWidget {
@@ -119,9 +120,18 @@ class _AddressFormScreenState extends State<AddressFormScreen> {
       } else {
         await PatientRepository.addAddress(address, makeDefault: _makeDefault);
       }
-    } finally {
-      if (mounted) setState(() => _saving = false);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      await showProviderDialog(
+        context,
+        title: 'تعذّر الحفظ',
+        message: 'تأكد من اتصالك بالإنترنت ثم حاول مرة أخرى.',
+        confirmText: 'حسنًا',
+      );
+      return;
     }
+    if (mounted) setState(() => _saving = false);
 
     if (!mounted) return;
     await _showSaved();

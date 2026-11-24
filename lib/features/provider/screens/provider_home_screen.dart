@@ -1,5 +1,6 @@
 // lib/features/provider/screens/provider_home_screen.dart
 import 'package:flutter/material.dart';
+import 'package:my_first_app/core/constants/list_limits.dart';
 import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/features/provider/screens/provider_appointment_details_screen.dart'
     show showProviderDeclineSheet;
@@ -405,54 +406,33 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
     // الأقرب للانتهاء أولاً
     final sorted = [..._requests]
       ..sort((a, b) => a.expiresInMinutes.compareTo(b.expiresInMinutes));
-    final others = _requests.length - 1;
+    final visible = sorted.take(kPreviewCount).toList();
 
     return Column(
       children: [
-        _sectionHeader('طلب بانتظار الرد'),
+        _sectionHeader(
+          sorted.length > 1 ? 'طلبات بانتظار الرد' : 'طلب بانتظار الرد',
+          // أكثر من 3: ينتقل لتبويب "معلقة" في صفحة المواعيد
+          action: sorted.length > kPreviewCount
+              ? 'عرض الكل (${sorted.length})'
+              : null,
+          onAction: () => widget.onOpenAppointments?.call(0),
+        ),
         if (!hasRequests)
           _emptyCard(
             Icons.inbox_outlined,
             'لا توجد طلبات الآن',
             'سيظهر هنا أي طلب حجز جديد فور وصوله',
           )
-        else ...[
-          _requestCard(sorted.first),
-          if (others > 0) _moreRequests(others),
-        ],
+        else
+          for (var i = 0; i < visible.length; i++) ...[
+            if (i > 0) const SizedBox(height: 8),
+            _requestCard(visible[i]),
+          ],
       ],
     );
   }
 
-  Widget _moreRequests(int count) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: InkWell(
-        onTap: () => widget.onOpenAppointments?.call(0),
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          width: double.infinity,
-          height: 48,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: AppColors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: _border),
-          ),
-          child: Text(
-            count == 1
-                ? 'طلب آخر بانتظار الرد'
-                : '$count طلبات أخرى بانتظار الرد',
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: AppColors.primary600,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 
   // ───────────────────────── الموعد القادم ─────────────────────────
   Widget _upcomingCard(ProviderAppointment r) {
@@ -466,10 +446,11 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
   }
 
   Widget _upcomingSection() {
+    final visible = _upcoming.take(kPreviewCount).toList();
     return Column(
       children: [
         _sectionHeader(
-          'موعدك القادم',
+          visible.length > 1 ? 'مواعيدك القادمة' : 'موعدك القادم',
           action: 'كل المواعيد',
           onAction: () => widget.onOpenAppointments?.call(1),
         ),
@@ -480,7 +461,10 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
             'فعّل التوفر لتصلك طلبات جديدة',
           )
         else
-          _upcomingCard(_upcoming.first),
+          for (var i = 0; i < visible.length; i++) ...[
+            if (i > 0) const SizedBox(height: 8),
+            _upcomingCard(visible[i]),
+          ],
       ],
     );
   }

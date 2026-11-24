@@ -6,6 +6,7 @@ import 'package:my_first_app/core/widgets/success_check.dart';
 import 'package:my_first_app/features/patient/services/patient_repository.dart';
 import 'package:my_first_app/features/patient/widgets/app_button.dart';
 import 'package:my_first_app/features/patient/widgets/patient_avatar.dart';
+import 'package:my_first_app/features/provider/widgets/provider_dialog.dart';
 
 class EditPersonalInfoScreen extends StatefulWidget {
   const EditPersonalInfoScreen({super.key});
@@ -117,9 +118,18 @@ class _EditPersonalInfoScreenState extends State<EditPersonalInfoScreen> {
       if (_photo != _patient.photo) {
         await PatientRepository.updatePhoto(_photo);
       }
-    } finally {
-      if (mounted) setState(() => _saving = false);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      await showProviderDialog(
+        context,
+        title: 'تعذّر الحفظ',
+        message: 'تأكد من اتصالك بالإنترنت ثم حاول مرة أخرى.',
+        confirmText: 'حسنًا',
+      );
+      return;
     }
+    if (mounted) setState(() => _saving = false);
 
     if (!mounted) return;
     await _showSaved();

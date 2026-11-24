@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/features/patient/services/patient_repository.dart';
 import 'package:my_first_app/features/patient/widgets/app_button.dart';
+import 'package:my_first_app/features/provider/widgets/provider_dialog.dart';
 
 class AddressesScreen extends StatelessWidget {
   const AddressesScreen({super.key});
@@ -144,8 +145,30 @@ class AddressesScreen extends StatelessWidget {
     );
 
     if (confirmed == true) {
-      await PatientRepository.deleteAddress(index);
+      try {
+        await PatientRepository.deleteAddress(index);
+      } catch (_) {
+        if (context.mounted) await _showSaveError(context);
+      }
     }
+  }
+
+  /// تعيين العنوان الافتراضي، مع حوار عند الفشل
+  Future<void> _setDefault(BuildContext context, int index) async {
+    try {
+      await PatientRepository.setDefaultAddress(index);
+    } catch (_) {
+      if (context.mounted) await _showSaveError(context);
+    }
+  }
+
+  Future<void> _showSaveError(BuildContext context) {
+    return showProviderDialog(
+      context,
+      title: 'تعذّر الحفظ',
+      message: 'تأكد من اتصالك بالإنترنت ثم حاول مرة أخرى.',
+      confirmText: 'حسنًا',
+    );
   }
 
   // ───────────────────────── بطاقة العنوان ─────────────────────────
@@ -228,7 +251,7 @@ class AddressesScreen extends StatelessWidget {
                 )
               else
                 TextButton(
-                  onPressed: () => PatientRepository.setDefaultAddress(index),
+                  onPressed: () => _setDefault(context, index),
                   style: TextButton.styleFrom(
                     foregroundColor: AppColors.primary600,
                     padding: const EdgeInsets.symmetric(horizontal: 8),

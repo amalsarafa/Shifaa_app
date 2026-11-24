@@ -23,6 +23,9 @@ class VerificationArgs {
   final bool isReauth; // التحقق قبل حذف الحساب: يرجع true للمعالج
   final String? verificationId; // من Firebase بعد إرسال الرمز
   final int? resendToken; // لإعادة إرسال الرمز
+  /// رقم الخطوة وعدد الخطوات (تغيير الرقم مع إعادة التحقق)، null = بدون شارة
+  final int? stepIndex;
+  final int? stepTotal;
   /// يُنفَّذ بعد نجاح التحقق والشاشة لسا ظاهرة (مثل حفظ طلب الانضمام)
   final Future<void> Function(BuildContext context)? onVerified;
   const VerificationArgs(
@@ -32,6 +35,8 @@ class VerificationArgs {
     this.isReauth = false,
     this.verificationId,
     this.resendToken,
+    this.stepIndex,
+    this.stepTotal,
     this.onVerified,
   });
 }
@@ -293,6 +298,23 @@ class _VerificationScreenState extends State<VerificationScreen> {
     Navigator.pushNamedAndRemoveUntil(context, route, (r) => false);
   }
 
+  /// تغيير الرقم: الرقم تغيّر فعلًا بعد النجاح، فالرجوع لازم يوصل النجاح للمنادي
+  bool get _changePhoneDone =>
+      _args.isChangePhone && _state == _VerifyState.success;
+
+  /// ممنوع الرجوع أثناء حفظ الطلب، أو أثناء تغيير الرقم (ممكن ينجح بالخلفية)
+  bool get _blockBack => _busy || (_args.isChangePhone && _loading);
+
+  /// زر الرجوع وإيماءة الرجوع
+  void _onBack() {
+    if (_blockBack) return;
+    if (_changePhoneDone) {
+      Navigator.pop(context, true); // مثل "متابعة"
+      return;
+    }
+    Navigator.pop(context);
+  }
+
   Color get _mainColor =>
       _state == _VerifyState.error ? AppColors.error500 : AppColors.primary500;
 
@@ -309,8 +331,8 @@ class _VerificationScreenState extends State<VerificationScreen> {
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: IconButton(
-              // ما في رجوع أثناء حفظ الطلب
-              onPressed: _busy ? null : () => Navigator.pop(context),
+              // ما في رجوع أثناء حفظ الطلب أو أثناء تغيير الرقم
+              onPressed: _blockBack ? null : _onBack,
               icon: const Icon(Icons.arrow_back_ios_new, size: 20),
             ),
           ),
@@ -348,6 +370,25 @@ class _VerificationScreenState extends State<VerificationScreen> {
                   ),
                 ),
               ),
+      ),
+    );
+  }
+
+  /// شارة "الخطوة 1 من 2"
+  Widget _stepBadge(int index, int total) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      decoration: BoxDecoration(
+        color: AppColors.primary50,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        'الخطوة $index من $total',
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: AppColors.primary600,
+        ),
       ),
     );
   }
@@ -548,12 +589,36 @@ class _VerificationScreenState extends State<VerificationScreen> {
     final String phone = _args.phone;
     final bool isChangePhone = _args.isChangePhone;
     final bool success = _state == _VerifyState.success;
+    final args = _args;
+    final int? stepTotal = args.stepTotal;
+    // إعادة التحقق كخطوة أولى من تغيير الرقم
+    final bool reauthStep = args.isReauth && stepTotal != null;
+    final bool newPhoneStep = args.isChangePhone && !args.isReauth;
+
+    final String title = reauthStep
+        ? 'تأكيد رقمك الحالي'
+        : newPhoneStep
+            ? 'تأكيد رقمك الجديد'
+            : 'رمز التحقق';
+    final String waitingText = reauthStep
+        ? 'أدخل الرمز المرسل إلى رقمك الحالي'
+        : newPhoneStep
+            ? 'أدخل الرمز المرسل إلى رقمك الجديد'
+            : 'أدخل الرمز المكوّن من 6 أرقام المرسل إلى';
+    final String successText = reauthStep
+        ? 'تم تأكيد رقمك الحالي. تابع لتأكيد رقمك الجديد'
+        : isChangePhone
+            ? 'تم تغيير رقم هاتفك بنجاح'
+            : 'تم التحقق من رقم هاتفك بنجاح';
 
     return Directionality(
       textDirection: TextDirection.rtl,
-      // زر الرجوع في النظام ممنوع أثناء حفظ الطلب
+      // زر الرجوع في النظام: ممنوع أثناء الحفظ، وبعد نجاح تغيير الرقم يعمل مثل "متابعة"
       child: PopScope(
-        canPop: !_busy,
+        canPop: !_blockBack && !_changePhoneDone,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _onBack();
+        },
         child: Scaffold(
           backgroundColor: AppColors.white,
           body: SafeArea(
@@ -568,8 +633,13 @@ class _VerificationScreenState extends State<VerificationScreen> {
                         _topIcon(),
                         const SizedBox(height: 16),
 
+                        if (stepTotal != null) ...[
+                          _stepBadge(args.stepIndex ?? 1, stepTotal),
+                          const SizedBox(height: 8),
+                        ],
+
                         Text(
-                          success ? 'تم التحقق من الرمز!' : 'رمز التحقق',
+                          success ? 'تم التحقق من الرمز!' : title,
                           style: TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.bold,
@@ -579,11 +649,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
                         const SizedBox(height: 8),
 
                         Text(
-                          success
-                              ? (isChangePhone
-                                    ? 'تم تغيير رقم هاتفك بنجاح'
-                                    : 'تم التحقق من رقم هاتفك بنجاح')
-                              : 'أدخل الرمز المكوّن من 6 أرقام المرسل إلى',
+                          success ? successText : waitingText,
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 14,

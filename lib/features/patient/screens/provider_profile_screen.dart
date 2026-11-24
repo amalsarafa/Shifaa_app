@@ -3,6 +3,9 @@ import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/features/patient/services/service_models.dart';
 import 'package:my_first_app/features/patient/widgets/app_button.dart';
 import 'package:my_first_app/features/patient/screens/categories_screen.dart';
+import 'package:my_first_app/features/patient/services/medical_record_repository.dart';
+import 'package:my_first_app/features/patient/services/patient_repository.dart';
+import 'package:my_first_app/features/provider/widgets/provider_dialog.dart';
 
 class ProviderProfileArgs {
   final CareProvider provider;
@@ -496,9 +499,18 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen> {
           padding: const EdgeInsets.all(16),
           child: AppButton(
             text: 'احجز الآن',
-            onPressed: () => args.serviceSelected
-                ? Navigator.pushNamed(context, 'BookService', arguments: args)
-                : _chooseService(context, args.provider),
+            onPressed: () async {
+              if (!args.serviceSelected) {
+                await _chooseService(context, args.provider);
+                return;
+              }
+              // الحجز يحتاج عنوان زيارة
+              if (!await _ensureAddress(context)) return;
+              if (!context.mounted) return;
+              if (!await _ensureMedicalPrompt(context)) return;
+              if (!context.mounted) return;
+              Navigator.pushNamed(context, 'BookService', arguments: args);
+            },
           ),
         ),
       ),
@@ -626,7 +638,65 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen> {
     );
 
     if (chosen == null || !context.mounted) return;
+    // الحجز يحتاج عنوان زيارة
+    if (!await _ensureAddress(context)) return;
+    if (!context.mounted) return;
+    if (!await _ensureMedicalPrompt(context)) return;
+    if (!context.mounted) return;
     Navigator.pushNamed(context, 'BookService', arguments: chosen);
+  }
+
+  /// يتأكد أن للمريض عنوانًا قبل الحجز، ويعرض إضافته إن لم يوجد
+  Future<bool> _ensureAddress(BuildContext context) async {
+    if (PatientRepository.current.value.hasAddress) return true;
+
+    final add = await showProviderDialog(
+      context,
+      title: 'نحتاج عنوان الزيارة',
+      message: 'يحتاجه مقدم الرعاية ليصل إليك.',
+      confirmText: 'إضافة عنوان',
+      cancelText: 'إلغاء',
+    );
+    if (add != true || !context.mounted) return false;
+
+    await Navigator.pushNamed(context, 'AddAddress');
+    if (!context.mounted) return false;
+    return PatientRepository.current.value.hasAddress;
+  }
+
+  /// نافذة السجل الطبي عند أول حجز (مرة واحدة)، ترجع true لإكمال الحجز
+  Future<bool> _ensureMedicalPrompt(BuildContext context) async {
+    if (PatientRepository.current.value.medicalPromptSeen ||
+        !MedicalRecordRepository.current.value.isEmpty) {
+      return true;
+    }
+
+    final add = await showProviderDialog(
+      context,
+      title: 'هل لديك معلومات صحية تهم مقدم الرعاية؟',
+      message:
+          'حساسية، أمراض مزمنة، أدوية... تساعد مقدم الرعاية على تجهيز الزيارة بأمان.'
+          '\n\nيمكنك تعديل سجلك في أي وقت من الملف الشخصي.',
+      confirmText: 'أضف سجلي الطبي',
+      cancelText: 'تخطي الآن',
+    );
+    // إغلاق النافذة بدون اختيار ← لا نكمل الحجز
+    if (add == null || !context.mounted) return false;
+
+    if (add) {
+      await Navigator.pushNamed(context, 'EditMedicalRecord');
+      if (!context.mounted) return false;
+    }
+
+    // "تخطي الآن"، أو رجع من التعديل بدون حفظ ← ما تتكرر النافذة
+    if (!PatientRepository.current.value.medicalPromptSeen) {
+      try {
+        await PatientRepository.markMedicalPromptSeen();
+      } catch (e) {
+        debugPrint('markMedicalPromptSeen error: $e');
+      }
+    }
+    return context.mounted;
   }
 
   @override

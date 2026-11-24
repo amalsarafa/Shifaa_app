@@ -33,14 +33,17 @@ Future<bool?> showProviderDialog(
                   color: AppColors.neutralDarkActive,
                 ),
               ),
-              const SizedBox(height: 8),
-              Text(
-                message,
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: AppColors.neutralDark,
+              // الرسالة اختيارية: نص فارغ = عنوان فقط
+              if (message.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  message,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.neutralDark,
+                  ),
                 ),
-              ),
+              ],
               const SizedBox(height: 16),
               Row(
                 // RTL: زر التأكيد يميناً والإلغاء يساراً

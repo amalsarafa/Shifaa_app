@@ -207,6 +207,10 @@ class ProviderAppointmentDetailsScreen extends StatelessWidget {
     String value, {
     bool last = false,
     bool ltr = false,
+    // اختياري: ألوان الأيقونة، ومحتوى بدل نص القيمة (عدة أسطر)
+    Color iconBg = AppColors.primary50,
+    Color iconColor = AppColors.primary600,
+    Widget? valueWidget,
   }) {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -219,10 +223,10 @@ class ProviderAppointmentDetailsScreen extends StatelessWidget {
             width: 40,
             height: 40,
             decoration: BoxDecoration(
-              color: AppColors.primary50,
+              color: iconBg,
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(icon, size: 20, color: AppColors.primary600),
+            child: Icon(icon, size: 20, color: iconColor),
           ),
           const SizedBox(width: 16),
           Expanded(
@@ -236,20 +240,23 @@ class ProviderAppointmentDetailsScreen extends StatelessWidget {
                     color: AppColors.neutralDark,
                   ),
                 ),
-                SizedBox(
-                  width: double.infinity,
-                  child: Text(
-                    value,
-                    textDirection: ltr ? TextDirection.ltr : null,
-                    textAlign: ltr ? TextAlign.right : null,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      height: 1.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.neutralDarkActive,
+                if (valueWidget != null)
+                  valueWidget
+                else
+                  SizedBox(
+                    width: double.infinity,
+                    child: Text(
+                      value,
+                      textDirection: ltr ? TextDirection.ltr : null,
+                      textAlign: ltr ? TextAlign.right : null,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        height: 1.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.neutralDarkActive,
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
@@ -296,21 +303,20 @@ class ProviderAppointmentDetailsScreen extends StatelessWidget {
   }
 
   // ── السجل الطبي
-  Widget _mini(String label, String value) {
+  /// خانة من الصف العلوي (فصيلة الدم / الطول / الوزن)
+  Widget _stat(String label, String value) {
     return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          color: AppColors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: _border),
-        ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               label,
-              style: const TextStyle(fontSize: 12, color: AppColors.neutralDark),
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.neutralDark,
+              ),
             ),
             Text(
               value,
@@ -326,102 +332,84 @@ class ProviderAppointmentDetailsScreen extends StatelessWidget {
     );
   }
 
-  Widget _pill(String text, Color bg, Color fg, {Color? border}) {
-    return Container(
-      height: 32,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(16),
-        border: border == null ? null : Border.all(color: border),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: fg),
-      ),
-    );
-  }
-
   Widget _medicalRecord(PatientMedicalInfo m) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _title('السجل الطبي'),
-        Row(
-          children: [
-            _mini('فصيلة الدم', m.bloodType),
-            const SizedBox(width: 8),
-            _mini('الطول', '${m.heightCm} سم'),
-            const SizedBox(width: 8),
-            _mini('الوزن', '${m.weightKg} كغ'),
-          ],
-        ),
-        const SizedBox(height: 16),
-        _title('الحساسية', sub: 'مهم لسلامتك أثناء الزيارة'),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final x in m.allergies)
-              _pill(x, AppColors.error50, AppColors.error800),
-          ],
-        ),
-        const SizedBox(height: 16),
-        _title('الأمراض المزمنة'),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final x in m.chronic)
-              _pill(
-                x,
-                AppColors.primary50,
-                AppColors.primary800,
-                border: AppColors.primary600,
-              ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        _title('الأدوية الحالية'),
         _card([
-          for (var i = 0; i < m.medications.length; i++)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                border: i == m.medications.length - 1
-                    ? null
-                    : const Border(bottom: BorderSide(color: _border)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          // أ. ثلاث خانات متساوية بينها خطوط عمودية، وخط تحت الصف
+          Container(
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: _border)),
+            ),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    m.medications[i].name,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.neutralDarkActive,
-                    ),
-                  ),
-                  Text(
-                    m.medications[i].dose,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.neutralDark,
-                    ),
-                  ),
+                  _stat('فصيلة الدم', m.bloodType),
+                  const VerticalDivider(width: 1, thickness: 1, color: _border),
+                  _stat('الطول', '${m.heightCm} سم'),
+                  const VerticalDivider(width: 1, thickness: 1, color: _border),
+                  _stat('الوزن', '${m.weightKg} كغ'),
                 ],
               ),
             ),
-        ]),
-        const SizedBox(height: 16),
-        _title('جهة اتصال للطوارئ'),
-        _card([
+          ),
+          // ب. الحساسية (لا يظهر الصف إذا كانت القائمة فارغة)
+          if (m.allergies.isNotEmpty)
+            _infoRow(
+              Icons.warning_amber_rounded,
+              'الحساسية',
+              m.allergies.join(' · '),
+              iconBg: AppColors.error50,
+              iconColor: AppColors.error600,
+            ),
+          // ج. الأمراض المزمنة
+          if (m.chronic.isNotEmpty)
+            _infoRow(
+              Icons.monitor_heart_outlined,
+              'الأمراض المزمنة',
+              m.chronic.join(' · '),
+            ),
+          // د. الأدوية الحالية: سطر لكل دواء
+          if (m.medications.isNotEmpty)
+            _infoRow(
+              Icons.medication_outlined,
+              'الأدوية الحالية',
+              '',
+              valueWidget: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final med in m.medications)
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: med.name,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.neutralDarkActive,
+                            ),
+                          ),
+                          TextSpan(
+                            text: ' · ${med.dose}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.neutralDark,
+                            ),
+                          ),
+                        ],
+                      ),
+                      style: const TextStyle(fontSize: 14, height: 1.5),
+                    ),
+                ],
+              ),
+            ),
+          // هـ. جهة اتصال للطوارئ (آخر صف)
           _infoRow(
             Icons.person_outline_rounded,
-            m.emergencyName,
+            'جهة اتصال للطوارئ · ${m.emergencyName}',
             m.emergencyPhone,
             last: true,
             ltr: true,

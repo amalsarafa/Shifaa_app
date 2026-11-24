@@ -1,5 +1,6 @@
 // lib/features/patient/screens/bookings_screen.dart
 import 'package:flutter/material.dart';
+import 'package:my_first_app/core/constants/list_limits.dart';
 import 'package:my_first_app/core/screens/visit_report_view_screen.dart';
 import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/core/widgets/success_check.dart';
@@ -8,6 +9,7 @@ import 'package:my_first_app/features/patient/services/appointment_model.dart';
 import 'package:my_first_app/features/patient/services/appointment_repository.dart';
 import 'package:my_first_app/features/patient/widgets/app_button.dart';
 import 'package:my_first_app/features/patient/widgets/appointment_card.dart';
+import 'package:my_first_app/features/patient/widgets/cancel_booking_dialog.dart';
 import 'package:my_first_app/features/patient/widgets/confirm_visit_sheet.dart';
 
 /// نوع نافذة الإشعار بعد الإجراء
@@ -31,10 +33,55 @@ class _BookingsScreenState extends State<BookingsScreen> {
   final _searchCtrl = TextEditingController();
   int _tab = 0;
 
+  // الأقسام المفتوحة بالكامل ("عرض الكل")، لكل قسم حالته
+  final Set<String> _expanded = {};
+
   @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  // ── عرض أول 3 فقط (البحث يعرض كل النتائج)
+  bool get _searching => _searchCtrl.text.trim().isNotEmpty;
+
+  List<Appointment> _preview(String key, List<Appointment> list) {
+    if (_searching || _expanded.contains(key)) return list;
+    return list.take(kPreviewCount).toList();
+  }
+
+  /// زر "عرض الكل (N)" / "عرض أقل"، ويظهر فقط إذا زاد العدد عن 3
+  Widget? _toggle(String key, int total) {
+    if (_searching || total <= kPreviewCount) return null;
+    final open = _expanded.contains(key);
+    return _linkButton(
+      label: open ? 'عرض أقل' : 'عرض الكل ($total)',
+      onTap: () => setState(() {
+        if (open) {
+          _expanded.remove(key);
+        } else {
+          _expanded.add(key);
+        }
+      }),
+    );
+  }
+
+  Widget _linkButton({required String label, required VoidCallback onTap}) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Text(
+          label,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: AppColors.primary700,
+          ),
+        ),
+      ),
+    );
   }
 
   // ───────────────────────── مساعدات ─────────────────────────
@@ -326,65 +373,10 @@ class _BookingsScreenState extends State<BookingsScreen> {
   }
 
   Future<void> _confirmCancel(Appointment a) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: Dialog(
-          backgroundColor: AppColors.white,
-          surfaceTintColor: Colors.transparent,
-          insetPadding: const EdgeInsets.all(16),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'هل أنت متأكد من إلغاء الطلب؟',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.neutralDarkActive,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                
-                const SizedBox(height: 16),
-                                             Row(
-                  children: [
-                    Expanded(
-                      child: _cardButton(
-                        label: 'نعم، إلغاء الطلب',
-                        background: AppColors.error700,
-                        foreground: AppColors.white,
-                        borderColor: null,
-                        onPressed: () => Navigator.pop(dialogContext, true),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _cardButton(
-                        label: 'إلغاء',
-                        background: AppColors.white,
-                        foreground: AppColors.neutralDarkActive,
-                        borderColor: AppColors.border,
-                        onPressed: () => Navigator.pop(dialogContext, false),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
+    // الحوار مشترك مع الرئيسية
+    final confirmed = await showCancelBookingDialog(context);
 
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     AppointmentRepository.cancel(a.id);
     _showDone(
       'تم إلغاء الطلب',
@@ -516,18 +508,41 @@ class _BookingsScreenState extends State<BookingsScreen> {
   }
 
   // ───────────────────────── القوائم ─────────────────────────
-  Widget _sectionTitle(String text) {
+  Widget _sectionTitle(String text, {Widget? trailing}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: Text(
-        text,
-        style: const TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.bold,
-          color: AppColors.neutralDarkActive,
-        ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: AppColors.neutralDarkActive,
+              ),
+            ),
+          ),
+          ?trailing,
+        ],
       ),
     );
+  }
+
+  /// تبويبا المكتملة والملغاة: بلا عنوان، فالزر في سطر أعلى القائمة
+  List<Widget> _plainList(String key, List<Appointment> list) {
+    final toggle = _toggle(key, list.length);
+    return [
+      if (toggle != null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: toggle,
+          ),
+        ),
+      ..._preview(key, list).map(_card),
+    ];
   }
 
   Widget _card(Appointment a) {
@@ -551,18 +566,28 @@ class _BookingsScreenState extends State<BookingsScreen> {
         .where((a) => a.status == AppointmentStatus.awaitingConfirmation)
         .toList();
 
+    // الحد 3 لكل قسم، وزر "عرض الكل" في عنوان القسم نفسه
     return [
       if (confirmed.isNotEmpty) ...[
-        _sectionTitle('الحجوزات المؤكدة'),
-        ...confirmed.map(_card),
+        _sectionTitle(
+          'الحجوزات المؤكدة',
+          trailing: _toggle('confirmed', confirmed.length),
+        ),
+        ..._preview('confirmed', confirmed).map(_card),
       ],
       if (pending.isNotEmpty) ...[
-        _sectionTitle('الحجوزات بانتظار الموافقة'),
-        ...pending.map(_card),
+        _sectionTitle(
+          'الحجوزات بانتظار الموافقة',
+          trailing: _toggle('pending', pending.length),
+        ),
+        ..._preview('pending', pending).map(_card),
       ],
       if (awaiting.isNotEmpty) ...[
-        _sectionTitle('زيارات بانتظار تأكيدك'),
-        ...awaiting.map(_card),
+        _sectionTitle(
+          'زيارات بانتظار تأكيدك',
+          trailing: _toggle('awaiting', awaiting.length),
+        ),
+        ..._preview('awaiting', awaiting).map(_card),
       ],
     ];
   }
@@ -659,9 +684,11 @@ class _BookingsScreenState extends State<BookingsScreen> {
                     final list = _filtered(all);
                     if (list.isEmpty) return _emptyState();
                     return ListView(
-                      children: _tab == 0
-                          ? _currentSections(list)
-                          : list.map(_card).toList(),
+                      children: switch (_tab) {
+                        0 => _currentSections(list),
+                        1 => _plainList('done', list),
+                        _ => _plainList('canceled', list),
+                      },
                     );
                   },
                 ),

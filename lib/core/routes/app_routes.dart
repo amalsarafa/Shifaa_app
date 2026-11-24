@@ -24,6 +24,7 @@ import 'package:my_first_app/features/patient/screens/address_form_screen.dart';
 import 'package:my_first_app/features/patient/screens/medical_record_screen.dart';
 import 'package:my_first_app/features/patient/screens/edit_medical_record_screen.dart';
 import 'package:my_first_app/features/patient/screens/settings_screen.dart';
+import 'package:my_first_app/features/patient/screens/patient_welcome_screen.dart';
 import 'package:my_first_app/features/provider/screens/provider_notifications_screen.dart';
 import 'package:my_first_app/features/provider/screens/provider_patient_profile_screen.dart';
 import 'package:my_first_app/features/provider/screens/provider_shell.dart';
@@ -77,6 +78,7 @@ class AppRoutes {
     "EditMedicalRecord": (context) => const EditMedicalRecordScreen(),
     "Settings": (context) => const SettingsScreen(),
     "PrivacyPolicy": (context) => const PrivacyPolicyScreen(),
+    "PatientWelcome": (context) => const PatientWelcomeScreen(),
 
     // provider
     "ProviderHome": (context) => const ProviderShell(),

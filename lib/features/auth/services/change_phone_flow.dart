@@ -24,6 +24,17 @@ bool _needsRecentLogin(User user) {
 
 /// إعادة التحقق بالرقم الحالي، ترجع true عند النجاح
 Future<bool> _reauth(BuildContext context) async {
+  // نشرح السبب قبل إرسال رمز للرقم الحالي
+  final go = await showProviderDialog(
+    context,
+    title: 'تأكيد رقمك الحالي',
+    message:
+        'لتغيير رقمك نحتاج خطوتين للأمان: نؤكد رقمك الحالي أولًا، ثم رقمك الجديد.',
+    confirmText: 'إرسال الرمز',
+    cancelText: 'إلغاء',
+  );
+  if (go != true || !context.mounted) return false;
+
   final phone = FirebaseAuth.instance.currentUser?.phoneNumber ?? '';
   final sent = await AuthRoleRepository.sendCode(phone);
   if (!context.mounted) return false;
@@ -43,6 +54,8 @@ Future<bool> _reauth(BuildContext context) async {
       isReauth: true,
       verificationId: sent.verificationId,
       resendToken: sent.resendToken,
+      stepIndex: 1, // الخطوة الأولى: الرقم الحالي
+      stepTotal: 2,
     ),
   );
   return ok == true;
@@ -87,10 +100,14 @@ Future<bool> changePhoneFlow(BuildContext context, String newPhoneDigits) async 
     return false;
   }
 
+  // هل أُعيد التحقق في هذه العملية؟ (لعرض "الخطوة 2 من 2" للرقم الجديد)
+  var didReauth = false;
+
   // دخول قديم: نتحقق من الرقم الحالي أولًا
   if (_needsRecentLogin(user)) {
     if (!await _reauth(context)) return false;
     if (!context.mounted) return false;
+    didReauth = true;
   }
 
   // رمز للرقم الجديد، ومرة إضافية واحدة فقط إن طلب Firebase دخولًا حديثًا
@@ -115,6 +132,9 @@ Future<bool> changePhoneFlow(BuildContext context, String newPhoneDigits) async 
         isChangePhone: true,
         verificationId: sent.verificationId,
         resendToken: sent.resendToken,
+        // بعد إعادة التحقق: الخطوة الثانية، وبدونها بلا شارة
+        stepIndex: didReauth ? 2 : null,
+        stepTotal: didReauth ? 2 : null,
       ),
     );
     if (!context.mounted) return false;
@@ -124,6 +144,7 @@ Future<bool> changePhoneFlow(BuildContext context, String newPhoneDigits) async 
     } else if (result == kNeedsRecentLogin && attempt == 0) {
       if (!await _reauth(context)) return false;
       if (!context.mounted) return false;
+      didReauth = true;
     } else {
       return false;
     }

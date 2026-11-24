@@ -1,5 +1,6 @@
 // lib/features/provider/screens/provider_appointments_screen.dart
 import 'package:flutter/material.dart';
+import 'package:my_first_app/core/constants/list_limits.dart';
 import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/features/provider/screens/provider_appointment_details_screen.dart'
     show showProviderDeclineSheet;
@@ -26,6 +27,9 @@ class _ProviderAppointmentsScreenState
 
   final _searchCtrl = TextEditingController();
   int _tab = 0;
+
+  // الأقسام المفتوحة بالكامل ("عرض الكل")، لكل قسم حالته
+  final Set<String> _expanded = {};
 
   // البيانات من المخزن المشترك 🔥 لاحقاً: من Firebase
   List<ProviderAppointment> get _all =>
@@ -78,6 +82,51 @@ class _ProviderAppointmentsScreenState
     final q = _searchCtrl.text.trim();
     if (q.isEmpty) return list;
     return list.where((a) => a.patientName.contains(q)).toList();
+  }
+
+  // ── عرض أول 3 فقط (البحث يعرض كل النتائج)
+  bool get _searching => _searchCtrl.text.trim().isNotEmpty;
+
+  List<ProviderAppointment> _preview(
+    String key,
+    List<ProviderAppointment> list,
+  ) {
+    if (_searching || _expanded.contains(key)) return list;
+    return list.take(kPreviewCount).toList();
+  }
+
+  /// زر "عرض الكل (N)" / "عرض أقل"، ويظهر فقط إذا زاد العدد عن 3
+  Widget? _toggle(String key, int total) {
+    if (_searching || total <= kPreviewCount) return null;
+    final open = _expanded.contains(key);
+    return _linkButton(
+      label: open ? 'عرض أقل' : 'عرض الكل ($total)',
+      onTap: () => setState(() {
+        if (open) {
+          _expanded.remove(key);
+        } else {
+          _expanded.add(key);
+        }
+      }),
+    );
+  }
+
+  Widget _linkButton({required String label, required VoidCallback onTap}) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Text(
+          label,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: AppColors.primary700,
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _refresh() async {
@@ -234,7 +283,7 @@ class _ProviderAppointmentsScreenState
     );
   }
 
-  Widget _heading(String title, {String? sub}) {
+  Widget _heading(String title, {String? sub, Widget? trailing}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Row(
@@ -256,6 +305,10 @@ class _ProviderAppointmentsScreenState
               sub,
               style: const TextStyle(fontSize: 12, color: AppColors.neutralDark),
             ),
+          if (trailing != null) ...[
+            if (sub != null) const SizedBox(width: 8),
+            trailing,
+          ],
         ],
       ),
     );
@@ -317,8 +370,12 @@ class _ProviderAppointmentsScreenState
     }
 
     return [
-      _heading('طلبات بانتظار الرد', sub: 'مرتبة بالأقرب انتهاءً'),
-      for (final a in list) ...[
+      _heading(
+        'طلبات بانتظار الرد',
+        sub: 'مرتبة بالأقرب انتهاءً',
+        trailing: _toggle('pending', list.length),
+      ),
+      for (final a in _preview('pending', list)) ...[
                  
         ProviderAppointmentCard(
            chip: providerExpiryChip(a.expires),
@@ -348,16 +405,22 @@ class _ProviderAppointmentsScreenState
       ];
     }
 
-    // تجميع حسب اليوم مع الحفاظ على الترتيب
+    // الحد على إجمالي المواعيد، ثم نجمّع الظاهر منها حسب اليوم
+    final visible = _preview('upcoming', list);
     final days = <String>[];
-    for (final a in list) {
+    for (final a in visible) {
       if (!days.contains(a.date)) days.add(a.date);
     }
 
     return [
       for (final day in days) ...[
-        _heading(day),
-        for (final a in list.where((x) => x.date == day)) ...[
+        // زر "عرض الكل" في رأس أول يوم (أعلى القائمة)
+        _heading(
+          day,
+          trailing:
+              day == days.first ? _toggle('upcoming', list.length) : null,
+        ),
+        for (final a in visible.where((x) => x.date == day)) ...[
           ProviderAppointmentCard(
             appointment: a,
             highlighted: true,
@@ -399,8 +462,11 @@ class _ProviderAppointmentsScreenState
     return [
       // حُفظ التقرير، والمريض لم يؤكد بعد
       if (awaiting.isNotEmpty) ...[
-        _heading('بانتظار تأكيد المريض'),
-        for (final a in awaiting) ...[
+        _heading(
+          'بانتظار تأكيد المريض',
+          trailing: _toggle('awaiting', awaiting.length),
+        ),
+        for (final a in _preview('awaiting', awaiting)) ...[
                     ProviderAppointmentCard(
             appointment: a,
             chip: providerChip(
@@ -415,8 +481,11 @@ class _ProviderAppointmentsScreenState
         const SizedBox(height: 8),
       ],
       if (list.isNotEmpty) ...[
-        _heading('الزيارات المكتملة'),
-        for (final a in list) ...[
+        _heading(
+          'الزيارات المكتملة',
+          trailing: _toggle('done', list.length),
+        ),
+        for (final a in _preview('done', list)) ...[
           ProviderAppointmentCard(
             appointment: a,
             chip: providerChip(
@@ -499,8 +568,11 @@ class _ProviderAppointmentsScreenState
     return [
       // المريض أبلغ أن الزيارة لم تتم
       if (disputed.isNotEmpty) ...[
-        _heading('بلاغات قيد المراجعة'),
-        for (final a in disputed) ...[
+        _heading(
+          'بلاغات قيد المراجعة',
+          trailing: _toggle('disputed', disputed.length),
+        ),
+        for (final a in _preview('disputed', disputed)) ...[
           ProviderAppointmentCard(
             appointment: a,
             chip: providerChip(
@@ -516,8 +588,11 @@ class _ProviderAppointmentsScreenState
         const SizedBox(height: 8),
       ],
       if (list.isNotEmpty) ...[
-        _heading('الملغاة والمرفوضة'),
-               for (final a in list) ...[
+        _heading(
+          'الملغاة والمرفوضة',
+          trailing: _toggle('canceled', list.length),
+        ),
+               for (final a in _preview('canceled', list)) ...[
           ProviderAppointmentCard(
             appointment: a,
             chip: _cancelChip(a.status),

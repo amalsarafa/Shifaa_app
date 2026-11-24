@@ -10,6 +10,7 @@ import 'package:my_first_app/features/patient/services/appointment_repository.da
 import 'package:my_first_app/features/patient/services/patient_repository.dart';
 import 'package:my_first_app/features/patient/widgets/app_button.dart';
 import 'package:my_first_app/features/patient/widgets/appointment_card.dart';
+import 'package:my_first_app/features/patient/widgets/cancel_booking_dialog.dart';
 import 'package:my_first_app/features/patient/widgets/confirm_visit_sheet.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -92,18 +93,19 @@ class _HomeScreenState extends State<HomeScreen>
     return result;
   }
 
-  /// أقرب حجز مؤكد أو بانتظار الموافقة
+  /// حجز واحد: أقرب مؤكد لم يمر موعده، وإلا أقرب طلب معلق لم يمر موعده
   Appointment? _upcoming(List<Appointment> all) {
-    final list =
-        all
-            .where(
-              (a) =>
-                  a.status == AppointmentStatus.confirmed ||
-                  a.status == AppointmentStatus.pending,
-            )
-            .toList()
-          ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
-    return list.isEmpty ? null : list.first;
+    final now = DateTime.now();
+    Appointment? nearest(AppointmentStatus status) {
+      final list = all
+          .where((a) => a.status == status && !a.startsAt.isBefore(now))
+          .toList()
+        ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+      return list.isEmpty ? null : list.first;
+    }
+
+    return nearest(AppointmentStatus.confirmed) ??
+        nearest(AppointmentStatus.pending);
   }
 
   // ───────────────────────── الهيدر والبحث ─────────────────────────
@@ -149,7 +151,9 @@ class _HomeScreenState extends State<HomeScreen>
                       children: [
                         Flexible(
                           child: Text(
-                            '$_greeting، ${patient.firstName}',
+                            patient.firstName.isEmpty
+                                ? _greeting
+                                : '$_greeting، ${patient.firstName}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -187,37 +191,40 @@ class _HomeScreenState extends State<HomeScreen>
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: AppColors.primary600,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.location_on_rounded,
-                  size: 14,
-                  color: AppColors.white,
-                ),
-                const SizedBox(width: 4),
-                Flexible(
-                  child: Text(
-                    patient.address.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.white,
+          // شريط العنوان يظهر فقط إذا عند المريض عنوان
+          if (patient.hasAddress) ...[
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: AppColors.primary600,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.location_on_rounded,
+                    size: 14,
+                    color: AppColors.white,
+                  ),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      patient.address.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.white,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -328,13 +335,13 @@ class _HomeScreenState extends State<HomeScreen>
               action: 'كل الحجوزات',
               onAction: () => _goToTab(_bookingsTab),
             ),
-            next == null
-                ? _emptyBookingCard()
-                : AppointmentCard(
-                    appointment: next,
-                    margin: EdgeInsets.zero,
-                    onTap: () => _goToTab(_bookingsTab),
-                  ),
+            if (next == null)
+              _emptyBookingCard()
+            else
+              _UpcomingBookingTile(
+                appointment: next,
+                onTap: () => _goToTab(_bookingsTab),
+              ),
           ],
         );
       },
@@ -802,6 +809,217 @@ class _HomeScreenState extends State<HomeScreen>
               ],
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+// ───────────────────────── بطاقة "حجزك القادم" المختصرة ─────────────────────────
+class _UpcomingBookingTile extends StatelessWidget {
+  final Appointment appointment;
+  final VoidCallback onTap;
+
+  const _UpcomingBookingTile({required this.appointment, required this.onTap});
+
+  static const Color _border = AppColors.border;
+
+  String _initial(String name) {
+    final n = name.trim();
+    return n.isEmpty ? '?' : n[0];
+  }
+
+  // نفس صورة AppointmentCard (48، زوايا 12، والحرف الأول عند غياب الصورة)
+  Widget _avatar() {
+    final p = appointment.provider;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: SizedBox(
+        width: 48,
+        height: 48,
+        child: Image.asset(
+          p.image,
+          fit: BoxFit.cover,
+          cacheWidth: 144,
+          errorBuilder: (_, _, _) => Container(
+            color: AppColors.primary50,
+            alignment: Alignment.center,
+            child: Text(
+              _initial(p.name),
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: AppColors.primary800,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // نفس نصوص وألوان شارة AppointmentCard (القسم يعرض مؤكد أو معلق فقط)
+  Widget _statusChip() {
+    final confirmed = appointment.status == AppointmentStatus.confirmed;
+    final (label, bg, fg) = confirmed
+        ? ('مؤكد', AppColors.primary800, AppColors.white)
+        : ('قيد الانتظار', AppColors.warningLight, AppColors.warningDark);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: fg),
+      ),
+    );
+  }
+
+  Widget _metaItem(IconData icon, String text) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: AppColors.primary600),
+        const SizedBox(width: 4),
+        Text(
+          text,
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: AppColors.primary800,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// معلق: زر "إلغاء الطلب" بنفس شكل شاشة الحجوزات
+  Widget _cancelButton(BuildContext context) {
+    return AppButton(
+      height: 44,
+      fontSize: 13,
+      text: 'إلغاء الطلب',
+      backgroundColor: AppColors.white,
+      foregroundColor: AppColors.error700,
+      borderColor: AppColors.error100,
+      onPressed: () async {
+        if (!await showCancelBookingDialog(context)) return;
+        // الحجز يختفي من القسم تلقائيًا (ValueListenableBuilder)
+        AppointmentRepository.cancel(appointment.id);
+      },
+    );
+  }
+
+  /// مؤكد: سطر التواصل (نسخة مختصرة من مربع التواصل)
+  Widget _phoneLine(String phone) {
+    return Container(
+      width: double.infinity,
+      height: 36,
+      decoration: BoxDecoration(
+        color: AppColors.primary50,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Text(
+            'للتواصل:',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.primary800,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Text(
+            phone,
+            textDirection: TextDirection.ltr,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.primary800,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final a = appointment;
+    final confirmed = a.status == AppointmentStatus.confirmed;
+    final phone = a.provider.phone.trim();
+    final Widget? action = confirmed
+        ? (phone.isEmpty ? null : _phoneLine(phone))
+        : _cancelButton(context);
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: _border),
+        ),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                _avatar(),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        a.provider.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.neutralDarkActive,
+                        ),
+                      ),
+                      Text(
+                        a.service.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.neutralDark,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _statusChip(),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                _metaItem(
+                  Icons.calendar_today_outlined,
+                  AppointmentFormat.date(a.date),
+                ),
+                const SizedBox(width: 16),
+                _metaItem(Icons.schedule_rounded, AppointmentFormat.time(a.time)),
+              ],
+            ),
+            if (action != null) ...[
+              const SizedBox(height: 16),
+              const Divider(height: 1, thickness: 1, color: _border),
+              const SizedBox(height: 16),
+              action,
+            ],
+          ],
         ),
       ),
     );

@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/core/widgets/success_check.dart';
 import 'package:my_first_app/features/patient/services/medical_record_repository.dart';
+import 'package:my_first_app/features/patient/services/patient_repository.dart';
 import 'package:my_first_app/features/patient/widgets/app_button.dart';
+import 'package:my_first_app/features/provider/widgets/provider_dialog.dart';
 
 // ───────────────────────── عناصر مشتركة بين الصفحة والنافذة ─────────────────────────
 const TextStyle _inputStyle = TextStyle(
@@ -236,6 +238,7 @@ class _EditMedicalRecordScreenState extends State<EditMedicalRecordScreen> {
     final ecName = _ecNameCtrl.text.trim();
     final ecPhone = _ecPhoneCtrl.text.trim();
 
+    if (_saving) return;
     setState(() => _saving = true);
     try {
       await MedicalRecordRepository.save(
@@ -255,11 +258,31 @@ class _EditMedicalRecordScreenState extends State<EditMedicalRecordScreen> {
                 ),
         ),
       );
-    } finally {
-      if (mounted) setState(() => _saving = false);
+    } catch (e) {
+      debugPrint('save medical record error: $e');
+      if (!mounted) return;
+      setState(() => _saving = false);
+      // الشاشة تبقى مفتوحة والبيانات كما هي
+      await showProviderDialog(
+        context,
+        title: 'تعذّر الحفظ',
+        message: 'تأكد من اتصالك بالإنترنت ثم حاول مرة أخرى.',
+        confirmText: 'حسنًا',
+      );
+      return;
+    }
+
+    // السجل انحفظ: النافذة عند الحجز ما عاد لها داعٍ (الفشل هنا يُتجاهل)
+    if (!PatientRepository.current.value.medicalPromptSeen) {
+      try {
+        await PatientRepository.markMedicalPromptSeen();
+      } catch (e) {
+        debugPrint('markMedicalPromptSeen error: $e');
+      }
     }
 
     if (!mounted) return;
+    setState(() => _saving = false);
     await _showSaved();
     if (mounted) Navigator.pop(context);
   }

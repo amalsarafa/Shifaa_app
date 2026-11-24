@@ -1,4 +1,6 @@
 // lib/features/patient/services/medical_record_repository.dart
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
 class Medication {
@@ -80,6 +82,16 @@ class MedicalRecord {
     this.emergencyContact,
   });
 
+  /// لا توجد أي معلومة مسجلة
+  bool get isEmpty =>
+      (bloodType == null || bloodType!.trim().isEmpty) &&
+      heightCm == null &&
+      weightKg == null &&
+      chronicDiseases.isEmpty &&
+      allergies.isEmpty &&
+      medications.isEmpty &&
+      emergencyContact == null;
+
   Map<String, dynamic> toMap() => {
         'bloodType': bloodType,
         'heightCm': heightCm,
@@ -107,45 +119,41 @@ class MedicalRecord {
       );
 }
 
-/// السجل الطبي للمريض الحالي. حالياً وهمي، ولاحقاً من قاعدة البيانات.
+/// السجل الطبي للمريض الحالي، من users/{uid}/medicalRecord/main
 class MedicalRecordRepository {
   MedicalRecordRepository._();
 
   static final ValueNotifier<MedicalRecord> current =
-      ValueNotifier<MedicalRecord>(
-    const MedicalRecord(
-      bloodType: 'O+',
-      heightCm: 175,
-      weightKg: 72,
-      chronicDiseases: ['السكري', 'ضغط الدم'],
-      allergies: ['البنسلين', 'المكسرات'],
-      medications: [
-        Medication(
-          name: 'ميتفورمين',
-          dose: '500 ملغ',
-          frequency: 'مرتين يومياً',
-          timing: 'بعد الأكل',
-        ),
-        Medication(
-          name: 'أملوديبين',
-          dose: '5 ملغ',
-          frequency: 'مرة يومياً',
-          timing: 'صباحاً',
-        ),
-      ],
-      emergencyContact: EmergencyContact(
-        name: 'سارة خالد',
-        relation: 'الأخت',
-        phone: '+970 59 765 4321',
-      ),
-    ),
-  );
+      ValueNotifier<MedicalRecord>(const MedicalRecord());
 
+  static DocumentReference<Map<String, dynamic>> _doc(String uid) =>
+      FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .collection('medicalRecord')
+          .doc('main');
+
+  /// يقرأ السجل (يُرمى الخطأ عند انقطاع الاتصال). لا يوجد مستند ← سجل فارغ
+  static Future<void> load() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    final snap = await _doc(uid).get();
+    final data = snap.data();
+    current.value =
+        data == null ? const MedicalRecord() : MedicalRecord.fromMap(data);
+  }
+
+  /// Firestore أولًا، والمحلي بعد النجاح فقط. الخطأ يصل للمستدعي
   static Future<void> save(MedicalRecord record) async {
-    // 🔥 لاحقاً: حفظ في قاعدة البيانات
-    // await FirebaseFirestore.instance
-    //     .collection('patients').doc(patientId)
-    //     .collection('private').doc('medical').set(record.toMap());
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) throw StateError('no signed-in user');
+    await _doc(uid).set({
+      ...record.toMap(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
     current.value = record;
   }
+
+  /// عند تسجيل الخروج أو حذف الحساب
+  static void reset() => current.value = const MedicalRecord();
 }

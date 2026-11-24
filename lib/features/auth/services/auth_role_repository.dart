@@ -5,6 +5,8 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:my_first_app/features/patient/services/medical_record_repository.dart';
+import 'package:my_first_app/features/patient/services/patient_repository.dart';
 
 enum ApplicationStatus { pending, approved, rejected }
 
@@ -127,6 +129,8 @@ class AuthRoleRepository {
     await _appSub?.cancel();
     _appSub = null;
     application.value = null;
+    PatientRepository.reset();
+    MedicalRecordRepository.reset();
   }
     /// تسجيل الخروج الكامل: يوقف الاستماع ثم يخرج من Firebase
   static Future<void> signOut() async {
@@ -137,36 +141,81 @@ class AuthRoleRepository {
   /// يحذف بيانات المستخدم من Firestore ثم حسابه من Firebase Auth
   /// 🔥 لاحقًا: حذف العناوين والسجل الطبي، وإبقاء الاسم الأول والخدمة
   /// والتاريخ والتقرير في الحجوزات السابقة
-  static Future<DeleteResult> deleteAccount() async {
+  /// skipRecentCheck: بعد إعادة التحقق مباشرة، لأن lastSignInTime لا يتحدّث لنفس المستخدم
+  static Future<DeleteResult> deleteAccount({
+    bool skipRecentCheck = false,
+  }) async {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return DeleteResult.failed;
+    if (user == null) {
+      debugPrint('deleteAccount -> failed (no user)'); // تشخيص
+      return DeleteResult.failed;
+    }
 
+    debugPrint('deleteAccount: before reload'); // تشخيص
     try {
       await user.reload();
     } catch (_) {}
+    debugPrint('deleteAccount: after reload'); // تشخيص
 
     // Firebase يشترط دخولًا حديثًا لحذف الحساب
     final last = FirebaseAuth.instance.currentUser?.metadata.lastSignInTime;
-    if (last == null || DateTime.now().difference(last).inMinutes >= 4) {
+    debugPrint('deleteAccount: lastSignIn=$last now=${DateTime.now()}'); // تشخيص
+    if (!skipRecentCheck &&
+        (last == null || DateTime.now().difference(last).inMinutes >= 4)) {
+      debugPrint('deleteAccount -> needsRecentLogin (old sign-in)'); // تشخيص
       return DeleteResult.needsRecentLogin;
     }
 
     final db = FirebaseFirestore.instance;
     try {
+      debugPrint('deleteAccount: before clear'); // تشخيص
       await clear();
+      debugPrint('deleteAccount: after clear'); // تشخيص
       final batch = db.batch();
+      // العناوين (users/{uid}/addresses) لا تُحذف تلقائيًا مع مستند users
+      debugPrint('deleteAccount: before addresses.get'); // تشخيص
+      final addresses = await db
+          .collection('users')
+          .doc(user.uid)
+          .collection('addresses')
+          .get();
+      debugPrint(
+        'deleteAccount: after addresses.get (${addresses.docs.length})',
+      ); // تشخيص
+      for (final doc in addresses.docs) {
+        batch.delete(doc.reference);
+      }
+      // السجل الطبي (users/{uid}/medicalRecord/main)
+      batch.delete(
+        db
+            .collection('users')
+            .doc(user.uid)
+            .collection('medicalRecord')
+            .doc('main'),
+      );
       batch.delete(db.collection('users').doc(user.uid));
       batch.delete(db.collection('joinRequests').doc(user.uid));
+      debugPrint('deleteAccount: before batch.commit'); // تشخيص
       await batch.commit();
+      debugPrint('deleteAccount: after batch.commit'); // تشخيص
+      debugPrint('deleteAccount: before user.delete'); // تشخيص
       await user.delete();
+      debugPrint('deleteAccount: after user.delete'); // تشخيص
+      debugPrint('deleteAccount -> ok'); // تشخيص
       return DeleteResult.ok;
     } on FirebaseAuthException catch (e) {
       debugPrint('deleteAccount auth error: ${e.code}');
+      debugPrint(
+        e.code == 'requires-recent-login'
+            ? 'deleteAccount -> needsRecentLogin (auth error)'
+            : 'deleteAccount -> failed (auth error)',
+      ); // تشخيص
       return e.code == 'requires-recent-login'
           ? DeleteResult.needsRecentLogin
           : DeleteResult.failed;
     } catch (e) {
       debugPrint('deleteAccount error: $e');
+      debugPrint('deleteAccount -> failed (error)'); // تشخيص
       return DeleteResult.failed;
     }
   }

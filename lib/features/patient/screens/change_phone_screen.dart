@@ -39,12 +39,12 @@ class _ChangePhoneScreenState extends State<ChangePhoneScreen> {
     FocusScope.of(context).unfocus();
 
     // تغيير الرقم عبر Firebase (رمز للرقم الجديد ثم حفظه)
-    _sending = true;
+    setState(() => _sending = true);
     final bool ok;
     try {
       ok = await changePhoneFlow(context, phone);
     } finally {
-      _sending = false;
+      if (mounted) setState(() => _sending = false);
     }
     if (!ok || !mounted) return;
 
@@ -58,7 +58,10 @@ class _ChangePhoneScreenState extends State<ChangePhoneScreen> {
       confirmText: 'حسنًا',
     );
     if (!mounted) return;
-    Navigator.pop(context); // يرجع لصفحة تعديل الملف الشخصي
+    // نغلق شاشة تغيير الرقم ثم شاشة التعديل
+    final nav = Navigator.of(context);
+    nav.pop();
+    nav.pop();
   }
 
   Widget _phoneInput() {
@@ -221,10 +224,14 @@ class _ChangePhoneScreenState extends State<ChangePhoneScreen> {
           top: false,
           child: Padding(
             padding: const EdgeInsets.all(16),
-            child: AppButton(
-              fontSize: 15,
-              text: 'أرسل الرمز',
-              onPressed: _sendCode,
+            // أثناء الإرسال: نص تحميل والزر لا يستجيب
+            child: IgnorePointer(
+              ignoring: _sending,
+              child: AppButton(
+                fontSize: 15,
+                text: _sending ? 'جارٍ الإرسال...' : 'أرسل الرمز',
+                onPressed: _sendCode,
+              ),
             ),
           ),
         ),
