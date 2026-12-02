@@ -484,7 +484,7 @@ class ProviderMyProfileScreen extends StatelessWidget {
               ),
               _row(
                 icon: Icons.medical_services_outlined,
-                label: 'الخدمات التي أقدمها',
+                label: 'الخدمات المقدمة',
                 onTap: () => _open(context, 'ProviderServices'),
               ),
               _row(
