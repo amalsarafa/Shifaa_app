@@ -1,5 +1,6 @@
 // lib/features/auth/screens/provider_rejected_screen.dart
 import 'package:flutter/material.dart';
+
 import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/features/auth/screens/provider_pending_screen.dart';
 import 'package:my_first_app/features/auth/services/auth_role_repository.dart';
@@ -38,7 +39,11 @@ class _ProviderRejectedScreenState extends State<ProviderRejectedScreen> {
     // الأدمن قبل الطلب
     if (app?.status == ApplicationStatus.approved) {
       _handled = true;
-      Navigator.pushNamedAndRemoveUntil(context, 'ProviderApproved', (r) => false);
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        'ProviderApproved',
+        (r) => false,
+      );
       return;
     }
 
@@ -183,7 +188,7 @@ class _ProviderRejectedScreenState extends State<ProviderRejectedScreen> {
                             ),
                             const SizedBox(height: 8),
                             const Text(
-                              'راجعت الإدارة طلبك ولم نتمكن من قبوله حاليًا. للاستفسار أو لتصحيح بيانات الطلب، تواصل مع الدعم.',
+                              'راجعت الإدارة طلبك ولم نتمكن من قبوله حاليًا. ويمكن التواصل مع الدعم للاستفسار أو لتصحيح بيانات الطلب.',
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 13,
@@ -203,7 +208,8 @@ class _ProviderRejectedScreenState extends State<ProviderRejectedScreen> {
                   AppButton(
                     text: 'تواصل مع الدعم',
                     fontSize: 15,
-                    onPressed: () => Navigator.pushNamed(context, 'ProviderHelp'),
+                    onPressed: () =>
+                        Navigator.pushNamed(context, 'ProviderHelp'),
                   ),
                   const SizedBox(height: 8),
                   TextButton(

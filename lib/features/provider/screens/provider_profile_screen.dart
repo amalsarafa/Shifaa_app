@@ -1,10 +1,11 @@
 // lib/features/provider/screens/provider_profile_screen.dart
 import 'package:flutter/material.dart';
+
 import 'package:my_first_app/core/routes/app_routes.dart';
 import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/features/auth/services/auth_role_repository.dart';
 import 'package:my_first_app/features/patient/widgets/patient_avatar.dart';
-import 'package:my_first_app/features/provider/services/provider_appointment_model.dart';
+import 'package:my_first_app/features/provider/services/provider_profile_repository.dart';
 import 'package:my_first_app/features/provider/widgets/app_button.dart';
 import 'package:my_first_app/features/provider/widgets/provider_dialog.dart';
 
@@ -13,9 +14,11 @@ class ProviderMyProfileScreen extends StatelessWidget {
 
   static const Color _border = AppColors.border;
 
-  // بيانات وهمية 🔥 لاحقاً: من ملف مقدّم الرعاية في Firebase
-  static const String _name = ProviderAppointmentRepository.providerName;
-  static const String _role = ProviderAppointmentRepository.providerRole;
+  // الاسم الكامل من ملفي في Firestore
+  String get _name => ProviderProfileRepository.name;
+  // التخصص من ملفي في Firestore
+  String get _role => ProviderProfileRepository.specialty;
+  // بيانات وهمية 🔥 لاحقاً: الصورة من ملف مقدّم الرعاية
   static const String? _photo = null;
 
   // بيانات وهمية 🔥 لاحقاً: من Firebase (نفس أرقام شاشة التقييمات)
@@ -67,9 +70,9 @@ class ProviderMyProfileScreen extends StatelessWidget {
         children: [
           Row(
             children: [
-              const PatientAvatar(name: _name, photo: _photo, size: 64),
+              PatientAvatar(name: _name, photo: _photo, size: 64),
               const SizedBox(width: 16),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -77,7 +80,7 @@ class ProviderMyProfileScreen extends StatelessWidget {
                       _name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
                         color: AppColors.primary800,
@@ -85,7 +88,7 @@ class ProviderMyProfileScreen extends StatelessWidget {
                     ),
                     Text(
                       _role,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 13,
                         color: AppColors.neutralDark,
                       ),
@@ -145,11 +148,7 @@ class ProviderMyProfileScreen extends StatelessWidget {
               ),
               if (star) ...[
                 const SizedBox(width: 4),
-                const Icon(
-                  Icons.star_rounded,
-                  size: 16,
-                  color: AppColors.star,
-                ),
+                const Icon(Icons.star_rounded, size: 16, color: AppColors.star),
               ],
             ],
           ),
@@ -386,7 +385,7 @@ class ProviderMyProfileScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'هل تريد تسجيل الخروج؟',
+                  'تسجيل الخروج؟',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 16,
@@ -396,7 +395,7 @@ class ProviderMyProfileScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'هل أنت متأكد من تسجيل الخروج من الحساب.',
+                  'سيُطلب منك تسجيل الدخول مجددًا لاستخدام التطبيق.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 13,
@@ -440,7 +439,8 @@ class ProviderMyProfileScreen extends StatelessWidget {
 
     if (confirmed != true || !context.mounted) return;
     await AuthRoleRepository.signOut();
-    if (!context.mounted) return;    Navigator.pushNamedAndRemoveUntil(context, 'Login', (route) => false);
+    if (!context.mounted) return;
+    Navigator.pushNamedAndRemoveUntil(context, 'Login', (route) => false);
   }
 
   // ───────────────────────── البناء ─────────────────────────

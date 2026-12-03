@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
 import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/features/provider/services/provider_appointment_model.dart';
 import 'package:my_first_app/features/provider/widgets/app_button.dart';
@@ -18,7 +19,8 @@ class ProviderAppointmentDetailsScreen extends StatelessWidget {
     await showProviderDialog(
       context,
       title: 'تم قبول الطلب',
-      message: 'ستجد الموعد ضمن المواعيد القادمة، ويظهر لك رقم المريض للتواصل.',
+      message:
+          'سيظهر الموعد ضمن المواعيد القادمة، ويظهر لك رقم المريض للتواصل.',
       confirmText: 'حسناً',
     );
   }
@@ -95,7 +97,11 @@ class ProviderAppointmentDetailsScreen extends StatelessWidget {
       case ProviderApptStatus.completed:
         return _chip('مكتمل', AppColors.primary50, AppColors.primary800);
       case ProviderApptStatus.disputed:
-        return _chip('بلاغ قيد المراجعة', AppColors.error50, AppColors.error800);
+        return _chip(
+          'بلاغ قيد المراجعة',
+          AppColors.error50,
+          AppColors.error800,
+        );
       case ProviderApptStatus.declined:
         return _chip('مرفوض', AppColors.error50, AppColors.error800);
       case ProviderApptStatus.canceledByPatient:
@@ -193,7 +199,10 @@ class ProviderAppointmentDetailsScreen extends StatelessWidget {
           if (sub != null)
             Text(
               sub,
-              style: const TextStyle(fontSize: 12, color: AppColors.neutralDark),
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.neutralDark,
+              ),
             ),
         ],
       ),
@@ -423,11 +432,8 @@ class ProviderAppointmentDetailsScreen extends StatelessWidget {
   Widget _reportButton(BuildContext context, ProviderAppointment a) {
     return AppButton(
       text: 'عرض تقرير الزيارة',
-      onPressed: () => Navigator.pushNamed(
-        context,
-        'ProviderReportView',
-        arguments: a.id,
-      ),
+      onPressed: () =>
+          Navigator.pushNamed(context, 'ProviderReportView', arguments: a.id),
     );
   }
 

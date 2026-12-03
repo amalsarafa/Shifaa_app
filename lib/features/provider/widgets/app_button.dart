@@ -54,10 +54,7 @@ class AppButton extends StatelessWidget {
             ],
             Text(
               text,
-              style: TextStyle(
-                fontSize: fontSize,
-                fontWeight: FontWeight.w600,
-              ),
+              style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.w600),
             ),
           ],
         ),

@@ -1,10 +1,11 @@
 // lib/features/provider/screens/provider_home_screen.dart
 import 'package:flutter/material.dart';
-import 'package:my_first_app/core/constants/list_limits.dart';
+
 import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/features/provider/screens/provider_appointment_details_screen.dart'
     show showProviderDeclineSheet;
 import 'package:my_first_app/features/provider/services/provider_appointment_model.dart';
+import 'package:my_first_app/features/provider/services/provider_profile_repository.dart';
 import 'package:my_first_app/features/provider/widgets/provider_appointment_card.dart';
 import 'package:my_first_app/features/provider/widgets/provider_dialog.dart';
 
@@ -21,9 +22,10 @@ class ProviderHomeScreen extends StatefulWidget {
 class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
   static const Color _border = AppColors.border;
 
+  // الاسم الأول من ملفي في Firestore
+  String get _providerName =>
+      ProviderProfileRepository.name.trim().split(' ').first;
   // بيانات وهمية 🔥 لاحقاً: من Firebase
-  static const String _providerName = 'سارة';
-  static const String _providerRole = 'ممرضة مسجلة';
   static const int _unreadCount = 2;
   static const int _visitsToday = 3;
   static const int _totalPatients = 12;
@@ -74,11 +76,7 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
   }
 
   void _showDetails(ProviderAppointment a) {
-    Navigator.pushNamed(
-      context,
-      'ProviderAppointmentDetails',
-      arguments: a.id,
-    );
+    Navigator.pushNamed(context, 'ProviderAppointmentDetails', arguments: a.id);
   }
 
   // ───────────────────────── الهيدر والتوفر ─────────────────────────
@@ -122,9 +120,13 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
                     color: AppColors.neutralDarkActive,
                   ),
                 ),
-                const Text(
-                  _providerRole,
-                  style: TextStyle(fontSize: 13, color: AppColors.neutralDark),
+                // التخصص من ملفي في Firestore
+                Text(
+                  ProviderProfileRepository.specialty,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.neutralDark,
+                  ),
                 ),
               ],
             ),
@@ -272,7 +274,7 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
                 fontSize: 20,
                 height: 1.2,
                 fontWeight: FontWeight.bold,
-                color: AppColors.primary700,
+                color: AppColors.neutralDarkActive,
               ),
             ),
             FittedBox(
@@ -388,7 +390,7 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
   }
 
   // ───────────────────────── الطلبات المعلقة ─────────────────────────
-   Widget _requestCard(ProviderAppointment r) {
+  Widget _requestCard(ProviderAppointment r) {
     return ProviderAppointmentCard(
       appointment: r,
       chip: providerExpiryChip(r.expires),
@@ -400,21 +402,19 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
     );
   }
 
-    Widget _requestsSection() {
+  Widget _requestsSection() {
     final hasRequests = _requests.isNotEmpty;
 
     // الأقرب للانتهاء أولاً
     final sorted = [..._requests]
       ..sort((a, b) => a.expiresInMinutes.compareTo(b.expiresInMinutes));
-    final visible = sorted.take(kPreviewCount).toList();
-
     return Column(
       children: [
         _sectionHeader(
           sorted.length > 1 ? 'طلبات بانتظار الرد' : 'طلب بانتظار الرد',
-          // أكثر من 3: ينتقل لتبويب "معلقة" في صفحة المواعيد
-          action: sorted.length > kPreviewCount
-              ? 'عرض الكل (${sorted.length})'
+          // أكثر من طلب: الرابط ينقل لتبويب "معلقة" في صفحة المواعيد
+          action: sorted.length > 1
+              ? 'عرض كل الطلبات (${sorted.length})'
               : null,
           onAction: () => widget.onOpenAppointments?.call(0),
         ),
@@ -425,14 +425,11 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
             'سيظهر هنا أي طلب حجز جديد فور وصوله',
           )
         else
-          for (var i = 0; i < visible.length; i++) ...[
-            if (i > 0) const SizedBox(height: 8),
-            _requestCard(visible[i]),
-          ],
+          // نعرض أقرب طلب للانتهاء فقط، والباقي في صفحة المواعيد
+          _requestCard(sorted.first),
       ],
     );
   }
-
 
   // ───────────────────────── الموعد القادم ─────────────────────────
   Widget _upcomingCard(ProviderAppointment r) {
@@ -446,25 +443,26 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
   }
 
   Widget _upcomingSection() {
-    final visible = _upcoming.take(kPreviewCount).toList();
+    // نعرض أقرب موعد فقط، والباقي في صفحة المواعيد
+    final next = _upcoming.isEmpty ? null : _upcoming.first;
     return Column(
       children: [
         _sectionHeader(
-          visible.length > 1 ? 'مواعيدك القادمة' : 'موعدك القادم',
-          action: 'كل المواعيد',
+          'موعدك القادم',
+          // أكثر من موعد: الرابط ينقل لتبويب "قادمة" في صفحة المواعيد
+          action: _upcoming.length > 1
+              ? 'عرض كل المواعيد (${_upcoming.length})'
+              : null,
           onAction: () => widget.onOpenAppointments?.call(1),
         ),
-        if (_upcoming.isEmpty)
+        if (next == null)
           _emptyCard(
             Icons.event_outlined,
             'لا مواعيد قادمة',
             'فعّل التوفر لتصلك طلبات جديدة',
           )
         else
-          for (var i = 0; i < visible.length; i++) ...[
-            if (i > 0) const SizedBox(height: 8),
-            _upcomingCard(visible[i]),
-          ],
+          _upcomingCard(next),
       ],
     );
   }

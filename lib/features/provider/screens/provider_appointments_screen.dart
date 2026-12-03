@@ -151,11 +151,7 @@ class _ProviderAppointmentsScreenState
   }
 
   void _showDetails(ProviderAppointment a) {
-    Navigator.pushNamed(
-      context,
-      'ProviderAppointmentDetails',
-      arguments: a.id,
-    );
+    Navigator.pushNamed(context, 'ProviderAppointmentDetails', arguments: a.id);
   }
 
   // ───────────────────────── العناصر العامة ─────────────────────────
@@ -303,7 +299,10 @@ class _ProviderAppointmentsScreenState
           if (sub != null)
             Text(
               sub,
-              style: const TextStyle(fontSize: 12, color: AppColors.neutralDark),
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.neutralDark,
+              ),
             ),
           if (trailing != null) ...[
             if (sub != null) const SizedBox(width: 8),
@@ -376,9 +375,8 @@ class _ProviderAppointmentsScreenState
         trailing: _toggle('pending', list.length),
       ),
       for (final a in _preview('pending', list)) ...[
-                 
         ProviderAppointmentCard(
-           chip: providerExpiryChip(a.expires),
+          chip: providerExpiryChip(a.expires),
           appointment: a,
           onTap: () => _showDetails(a),
           footer: ProviderRequestActions(
@@ -417,8 +415,7 @@ class _ProviderAppointmentsScreenState
         // زر "عرض الكل" في رأس أول يوم (أعلى القائمة)
         _heading(
           day,
-          trailing:
-              day == days.first ? _toggle('upcoming', list.length) : null,
+          trailing: day == days.first ? _toggle('upcoming', list.length) : null,
         ),
         for (final a in visible.where((x) => x.date == day)) ...[
           ProviderAppointmentCard(
@@ -467,7 +464,7 @@ class _ProviderAppointmentsScreenState
           trailing: _toggle('awaiting', awaiting.length),
         ),
         for (final a in _preview('awaiting', awaiting)) ...[
-                    ProviderAppointmentCard(
+          ProviderAppointmentCard(
             appointment: a,
             chip: providerChip(
               'بانتظار تأكيد المريض',
@@ -481,10 +478,7 @@ class _ProviderAppointmentsScreenState
         const SizedBox(height: 8),
       ],
       if (list.isNotEmpty) ...[
-        _heading(
-          'الزيارات المكتملة',
-          trailing: _toggle('done', list.length),
-        ),
+        _heading('الزيارات المكتملة', trailing: _toggle('done', list.length)),
         for (final a in _preview('done', list)) ...[
           ProviderAppointmentCard(
             appointment: a,
@@ -592,13 +586,14 @@ class _ProviderAppointmentsScreenState
           'الملغاة والمرفوضة',
           trailing: _toggle('canceled', list.length),
         ),
-               for (final a in _preview('canceled', list)) ...[
+        for (final a in _preview('canceled', list)) ...[
           ProviderAppointmentCard(
             appointment: a,
             chip: _cancelChip(a.status),
-            footer: a.status == ProviderApptStatus.declined &&
+            footer:
+                a.status == ProviderApptStatus.declined &&
                     a.declineReason.isNotEmpty
-                                ? SizedBox(
+                ? SizedBox(
                     width: double.infinity,
                     child: Text(
                       'السبب: ${a.declineReason}',

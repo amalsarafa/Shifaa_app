@@ -24,7 +24,11 @@ Widget providerChip(String label, Color bg, Color fg, {IconData? icon}) {
           label,
           maxLines: 1,
           softWrap: false,
-          style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: fg),
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+            color: fg,
+          ),
         ),
       ],
     ),
@@ -208,7 +212,7 @@ class ProviderAppointmentCard extends StatelessWidget {
         ),
         child: Column(
           children: [
-                       Row(
+            Row(
               children: [
                 _avatar(a.patientName),
                 const SizedBox(width: 8),

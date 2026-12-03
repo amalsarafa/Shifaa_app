@@ -1,5 +1,6 @@
 // lib/features/provider/screens/provider_settings_screen.dart
 import 'package:flutter/material.dart';
+
 import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/features/auth/services/delete_account_flow.dart';
 import 'package:my_first_app/features/provider/widgets/app_button.dart';
@@ -133,7 +134,7 @@ class _ProviderSettingsScreenState extends State<ProviderSettingsScreen> {
       title: 'الإعدادات',
       children: [
         const Text(
-          'تحكّمي في الإشعارات والخصوصية وحسابك',
+          'تحكّم بالإشعارات والخصوصية وحسابك',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 13, color: AppColors.neutralDark),
         ),
@@ -174,7 +175,7 @@ class _ProviderSettingsScreenState extends State<ProviderSettingsScreen> {
                 title: 'الشروط والأحكام',
                 subtitle: 'قواعد استخدام التطبيق',
                 trailing: _chevron,
-                onTap: () => Navigator.pushNamed(context, 'Terms'),
+                onTap: () => Navigator.pushNamed(context, 'ProviderTerms'),
               ),
               _divider(),
               _row(
@@ -182,7 +183,8 @@ class _ProviderSettingsScreenState extends State<ProviderSettingsScreen> {
                 title: 'سياسة الخصوصية',
                 subtitle: 'حقوقك وحماية بيانات مرضاك',
                 trailing: _chevron,
-                onTap: () => Navigator.pushNamed(context, 'PrivacyPolicy'),
+                onTap: () =>
+                    Navigator.pushNamed(context, 'ProviderPrivacyPolicy'),
               ),
               _divider(),
               _row(
@@ -199,7 +201,7 @@ class _ProviderSettingsScreenState extends State<ProviderSettingsScreen> {
           _row(
             icon: Icons.delete_outline_rounded,
             title: 'حذف الحساب',
-            subtitle: 'احذفي حسابك وبياناتك نهائيًا',
+            subtitle: 'يُحذف حسابك وكل بياناتك بشكل نهائي',
             danger: true,
             onTap: _confirmDelete,
           ),
@@ -263,7 +265,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
               ),
               const SizedBox(height: 16),
               const Text(
-                'تأكيد الحذف',
+                'حذف الحساب؟',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
@@ -272,7 +274,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'هل أنت متأكد من حذف الحساب؟\nاكتب كلمة "حذف" للتأكيد.',
+                'سيُحذف حسابك وكل بياناتك بشكل نهائي.\nكتابة كلمة "حذف" للتأكيد.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13,

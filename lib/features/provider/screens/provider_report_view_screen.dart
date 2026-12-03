@@ -1,7 +1,9 @@
 // lib/features/provider/screens/provider_report_view_screen.dart
 import 'package:flutter/material.dart';
+
 import 'package:my_first_app/core/screens/visit_report_view_screen.dart';
 import 'package:my_first_app/features/provider/services/provider_appointment_model.dart';
+import 'package:my_first_app/features/provider/services/provider_profile_repository.dart';
 
 /// غلاف لصفحة التقرير المشتركة: يقرأ الموعد بالـ id ويبني ReportViewArgs
 class ProviderReportViewScreen extends StatelessWidget {
@@ -19,8 +21,8 @@ class ProviderReportViewScreen extends StatelessWidget {
     return VisitReportViewScreen(
       args: ReportViewArgs(
         report: a.report,
-        providerName: ProviderAppointmentRepository.providerName,
-        providerRole: ProviderAppointmentRepository.providerRole,
+        providerName: ProviderProfileRepository.name,
+        providerRole: ProviderProfileRepository.specialty,
         service: a.service,
         date: a.date,
         time: a.time,

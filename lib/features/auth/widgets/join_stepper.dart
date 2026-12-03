@@ -1,5 +1,6 @@
 // lib/features/auth/widgets/join_stepper.dart
 import 'package:flutter/material.dart';
+
 import 'package:my_first_app/core/theme/app_colors.dart';
 
 /// شريط خطوات أفقي من 3 خطوات.
@@ -35,8 +36,8 @@ class JoinStepper extends StatelessWidget {
       color: active
           ? AppColors.primary800
           : done
-              ? AppColors.neutralDarkActive
-              : AppColors.neutralNormal,
+          ? AppColors.neutralDarkActive
+          : AppColors.neutralNormal,
     );
 
     return SizedBox(
@@ -68,13 +69,12 @@ class JoinStepper extends StatelessWidget {
     );
   }
 
-  /// الخط بين خطوتين: ملوّن إذا الخطوة قبله منتهية
-  Widget _line(int afterStep) {
+  /// جزء الخط بين خطوتين: ملوّن إذا الخطوة قبله منتهية
+  Widget _segment(int afterStep) {
     final done = afterStep < current;
     return Expanded(
       child: Container(
         height: 2,
-        margin: const EdgeInsets.only(top: 15),
         color: done ? AppColors.primary500 : AppColors.border,
       ),
     );
@@ -84,14 +84,21 @@ class JoinStepper extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Stack(
         children: [
-          _node(1),
-          _line(1),
-          _node(2),
-          _line(2),
-          _node(3),
+          // الخط خلف الدوائر: من منتصف الدائرة الأولى لمنتصف الأخيرة
+          // (50 = نصف عرض خانة الخطوة، و15 = منتصف الدائرة 32 ناقص نصف سماكة الخط)
+          Positioned(
+            top: 15,
+            left: 50,
+            right: 50,
+            child: Row(children: [_segment(1), _segment(2)]),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [_node(1), _node(2), _node(3)],
+          ),
         ],
       ),
     );

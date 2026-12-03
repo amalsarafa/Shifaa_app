@@ -41,10 +41,10 @@ class ProviderPatientProfileScreen extends StatelessWidget {
   }
 
   BoxDecoration get _cardBox => BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: _border),
-      );
+    color: AppColors.white,
+    borderRadius: BorderRadius.circular(16),
+    border: Border.all(color: _border),
+  );
 
   Widget _title(String text, {String? sub}) {
     return Padding(
@@ -64,7 +64,10 @@ class ProviderPatientProfileScreen extends StatelessWidget {
           if (sub != null)
             Text(
               sub,
-              style: const TextStyle(fontSize: 12, color: AppColors.neutralDark),
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.neutralDark,
+              ),
             ),
         ],
       ),
@@ -133,7 +136,10 @@ class ProviderPatientProfileScreen extends StatelessWidget {
           children: [
             Text(
               label,
-              style: const TextStyle(fontSize: 12, color: AppColors.neutralDark),
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.neutralDark,
+              ),
             ),
             Text(
               value,
@@ -216,15 +222,14 @@ class ProviderPatientProfileScreen extends StatelessWidget {
     bool last = false,
   }) {
     return InkWell(
-      onTap: () => Navigator.pushNamed(
-        context,
-        'ProviderReportView',
-        arguments: a.id,
-      ),
+      onTap: () =>
+          Navigator.pushNamed(context, 'ProviderReportView', arguments: a.id),
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          border: last ? null : const Border(bottom: BorderSide(color: _border)),
+          border: last
+              ? null
+              : const Border(bottom: BorderSide(color: _border)),
         ),
         child: Row(
           children: [

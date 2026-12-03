@@ -1,6 +1,7 @@
 // lib/features/provider/screens/provider_help_screen.dart
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/features/provider/widgets/app_button.dart';
 import 'package:my_first_app/features/provider/widgets/provider_sub_scaffold.dart';
@@ -59,7 +60,7 @@ class _ProviderHelpScreenState extends State<ProviderHelpScreen> {
   static const List<_Faq> _faqs = [
     _Faq(
       'كيف أقبل أو أرفض طلبًا؟',
-      'من الرئيسية أو تبويب «معلقة» اضغطي قبول أو رفض. عند الرفض تختارين السبب، وعند القبول ينتقل الموعد إلى «قادمة» ويظهر لك رقم المريض للتواصل.',
+      'يكون ذلك من الرئيسية أو تبويب «معلقة» بالضغط على قبول أو رفض. وعند الرفض يُحدَّد السبب، وعند القبول ينتقل الموعد إلى «قادمة» ويظهر لك رقم المريض للتواصل.',
     ),
     _Faq(
       'كم المهلة المتاحة للرد على الطلب؟',
@@ -67,15 +68,15 @@ class _ProviderHelpScreenState extends State<ProviderHelpScreen> {
     ),
     _Faq(
       'كيف أكتب تقرير الزيارة؟',
-      'بعد انتهاء الزيارة افتحي الموعد واضغطي زر كتابة تقرير الزيارة، ثم أكدي فيه استلام الأجر.',
+      'بعد انتهاء الزيارة افتح الموعد واضغط زر كتابة تقرير الزيارة، ثم أكّد فيه استلام الأجر.',
     ),
     _Faq(
       'كيف أستلم أجر الزيارة؟',
-      'يدفع المريض نقدًا عند الزيارة بالسعر الظاهر في الطلب بالشيكل (₪)، وتؤكدين استلامه في تقرير الزيارة.',
+      'يدفع المريض نقدًا عند الزيارة بالسعر الظاهر في الطلب بالشيكل (₪)، ويُؤكَّد استلامه في تقرير الزيارة.',
     ),
     _Faq(
       'كيف أغيّر أوقات عملي أو مناطق خدمتي؟',
-      'من حسابي ثم «أوقات العمل ومناطق الخدمة»، حيث تفعّلين الأيام وتغيّرين الساعات وتختارين المناطق.',
+      'من حسابي ثم «أوقات العمل ومناطق الخدمة»، حيث تفعّل الأيام وتغيّر الساعات وتختار المناطق.',
     ),
   ];
 

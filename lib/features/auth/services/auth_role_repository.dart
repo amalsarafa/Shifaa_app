@@ -2,9 +2,12 @@
 // تحديد دور المستخدم بعد التحقق من الرقم
 // الدور وطلب الانضمام من Firestore
 import 'dart:async';
+
+import 'package:flutter/material.dart';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+
 import 'package:my_first_app/features/patient/services/medical_record_repository.dart';
 import 'package:my_first_app/features/patient/services/patient_repository.dart';
 
@@ -58,8 +61,9 @@ class AuthRoleRepository {
   AuthRoleRepository._();
 
   /// الطلب الحالي (يتحدّث تلقائيًا من Firestore)
-  static final ValueNotifier<ProviderApplication?> application =
-      ValueNotifier(null);
+  static final ValueNotifier<ProviderApplication?> application = ValueNotifier(
+    null,
+  );
 
   static StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _appSub;
 
@@ -98,7 +102,9 @@ class AuthRoleRepository {
   }
 
   // ───────────────────────── طلب الانضمام (Firestore) ─────────────────────────
-  static ProviderApplication? _fromDoc(DocumentSnapshot<Map<String, dynamic>> s) {
+  static ProviderApplication? _fromDoc(
+    DocumentSnapshot<Map<String, dynamic>> s,
+  ) {
     final d = s.data();
     if (!s.exists || d == null) return null;
     return ProviderApplication(
@@ -118,10 +124,15 @@ class AuthRoleRepository {
     final ref = FirebaseFirestore.instance.collection('joinRequests').doc(uid);
     application.value = _fromDoc(await ref.get());
     await _appSub?.cancel();
-    _appSub = ref.snapshots().listen(
-      (s) => application.value = _fromDoc(s),
-      onError: (e) => debugPrint('joinRequests listen error: $e'),
-    );
+    _appSub = ref.snapshots().listen((s) {
+      final app = _fromDoc(s);
+      application.value = app;
+      // قُبل الطلب ← ننشئ حساب مقدّم الرعاية (بدون انتظار حتى لا نعطّل المستمع)
+      if (app?.status == ApplicationStatus.approved) {
+        _ensureProviderAccount(s.id)
+            .catchError((e) => debugPrint('ensureProviderAccount error: $e'));
+      }
+    }, onError: (e) => debugPrint('joinRequests listen error: $e'));
   }
 
   /// عند تسجيل الخروج
@@ -132,7 +143,8 @@ class AuthRoleRepository {
     PatientRepository.reset();
     MedicalRecordRepository.reset();
   }
-    /// تسجيل الخروج الكامل: يوقف الاستماع ثم يخرج من Firebase
+
+  /// تسجيل الخروج الكامل: يوقف الاستماع ثم يخرج من Firebase
   static Future<void> signOut() async {
     await clear();
     await FirebaseAuth.instance.signOut();
@@ -159,7 +171,9 @@ class AuthRoleRepository {
 
     // Firebase يشترط دخولًا حديثًا لحذف الحساب
     final last = FirebaseAuth.instance.currentUser?.metadata.lastSignInTime;
-    debugPrint('deleteAccount: lastSignIn=$last now=${DateTime.now()}'); // تشخيص
+    debugPrint(
+      'deleteAccount: lastSignIn=$last now=${DateTime.now()}',
+    ); // تشخيص
     if (!skipRecentCheck &&
         (last == null || DateTime.now().difference(last).inMinutes >= 4)) {
       debugPrint('deleteAccount -> needsRecentLogin (old sign-in)'); // تشخيص
@@ -193,6 +207,11 @@ class AuthRoleRepository {
             .collection('medicalRecord')
             .doc('main'),
       );
+      // بيانات مقدّم الرعاية: المستند الفرعي لا يُحذف تلقائيًا مع الأب،
+      // فنحذفه أولًا ثم الأب (ولا خطأ إذا لم يكونا موجودين، مثل حساب المريض)
+      final providerRef = db.collection('providers').doc(user.uid);
+      batch.delete(providerRef.collection('private').doc('info'));
+      batch.delete(providerRef);
       batch.delete(db.collection('users').doc(user.uid));
       batch.delete(db.collection('joinRequests').doc(user.uid));
       debugPrint('deleteAccount: before batch.commit'); // تشخيص
@@ -267,6 +286,70 @@ class AuthRoleRepository {
     }
   }
 
+  // ───────────────────────── حساب مقدّم الرعاية بعد القبول ─────────────────────────
+  /// العملية الجارية الآن (إن وجدت)، حتى لا تعمل مرتين بنفس الوقت
+  static Future<void>? _ensuring;
+
+  /// إذا كانت العملية تعمل الآن نعيد نفس الـ Future بدل تشغيلها مرة ثانية
+  static Future<void> _ensureProviderAccount(String uid) {
+    return _ensuring ??= _doEnsureProviderAccount(uid).whenComplete(() {
+      _ensuring = null;
+    });
+  }
+
+  /// ينشئ users/{uid} و providers/{uid} و providers/{uid}/private/info
+  /// فقط إذا كان الطلب مقبولًا، ومرة واحدة فقط
+  static Future<void> _doEnsureProviderAccount(String uid) async {
+    final db = FirebaseFirestore.instance;
+
+    // 1) الطلب: لازم يكون موجودًا ومقبولًا، وإلا لا نكتب أي شيء
+    final reqSnap = await db.collection('joinRequests').doc(uid).get();
+    final d = reqSnap.data();
+    if (!reqSnap.exists || d == null || d['status'] != 'approved') return;
+
+    // 2) الحساب موجود مسبقًا ← لا نكتب فوقه
+    final providerRef = db.collection('providers').doc(uid);
+    if ((await providerRef.get()).exists) return;
+
+    // 3) المستندات الثلاثة في كتابة واحدة: كلها أو لا شيء
+    final batch = db.batch();
+    batch.set(db.collection('users').doc(uid), {
+      'phone': d['phone'],
+      'role': 'provider',
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    // بيانات عامة يراها المرضى
+    batch.set(providerRef, {
+      'name': d['name'],
+      'gender': d['gender'],
+      'specialty': d['specialty'],
+      'bio': d['bio'],
+      'yearsOfExperience': d['yearsOfExperience'],
+      'services': d['services'],
+      'otherService': d['otherService'],
+      'governorate': d['governorate'],
+      'ratingAverage': 0,
+      'ratingCount': 0,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    // بيانات خاصة لا تظهر للمرضى
+    batch.set(providerRef.collection('private').doc('info'), {
+      'phone': d['phone'],
+      'nationalId': d['nationalId'],
+      'email': d['email'],
+      'birthDate': d['birthDate'],
+      'address': d['address'],
+    });
+    await batch.commit();
+  }
+
+  /// يتأكد أن حساب مقدّم الرعاية (users/providers) أُنشئ بعد القبول
+  static Future<void> ensureProviderAccount() async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+    await _ensureProviderAccount(uid);
+  }
+
   static void markWelcomeSeen() {
     final app = application.value;
     if (app == null) return;
@@ -288,6 +371,8 @@ class AuthRoleRepository {
           case ApplicationStatus.pending:
             return 'ProviderPending';
           case ApplicationStatus.approved:
+            // ننشئ الحساب إن لم يوجد (الخطأ يُرمى ← شاشة "لا يوجد اتصال")
+            await _ensureProviderAccount(user.uid);
             return app.welcomeSeen ? 'ProviderHome' : 'ProviderApproved';
           case ApplicationStatus.rejected:
             return 'ProviderRejected'; // بدون إنشاء مستند users

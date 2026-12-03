@@ -1,8 +1,10 @@
 // lib/features/auth/services/change_phone_flow.dart
 // خطوات تغيير رقم الهاتف: فحص الدور، إعادة تحقق إن لزم، رمز للرقم الجديد، ثم حفظه
+import 'package:flutter/material.dart';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+
 import 'package:my_first_app/features/auth/screens/verification_screen.dart';
 import 'package:my_first_app/features/auth/services/auth_role_repository.dart';
 import 'package:my_first_app/features/provider/widgets/provider_dialog.dart';
@@ -28,8 +30,7 @@ Future<bool> _reauth(BuildContext context) async {
   final go = await showProviderDialog(
     context,
     title: 'تأكيد رقمك الحالي',
-    message:
-        'لتغيير رقمك نحتاج خطوتين للأمان: نؤكد رقمك الحالي أولًا، ثم رقمك الجديد.',
+    message: 'لتغيير رقمك نحتاج خطوتين للأمان: نؤكد رقمك الحالي أولًا، ثم رقمك الجديد.',
     confirmText: 'إرسال الرمز',
     cancelText: 'إلغاء',
   );
@@ -62,7 +63,10 @@ Future<bool> _reauth(BuildContext context) async {
 }
 
 /// يغيّر رقم الهاتف، ويرجع true عند النجاح
-Future<bool> changePhoneFlow(BuildContext context, String newPhoneDigits) async {
+Future<bool> changePhoneFlow(
+  BuildContext context,
+  String newPhoneDigits,
+) async {
   // نفس تنسيق شاشة الدخول: نشيل الصفر الأول
   var digits = newPhoneDigits.trim();
   if (digits.startsWith('0')) digits = digits.substring(1);
@@ -76,7 +80,7 @@ Future<bool> changePhoneFlow(BuildContext context, String newPhoneDigits) async 
     return false;
   }
 
-  // المريض فقط يغيّر رقمه من التطبيق
+  // المريض ومقدّم الرعاية فقط يغيّران رقمهما من التطبيق
   final String? role;
   try {
     final snap = await FirebaseFirestore.instance
@@ -95,7 +99,7 @@ Future<bool> changePhoneFlow(BuildContext context, String newPhoneDigits) async 
     return false;
   }
   if (!context.mounted) return false;
-  if (role != 'patient') {
+  if (role != 'patient' && role != 'provider') {
     await _info(context, 'تغيير الرقم', 'لتغيير رقمك تواصل مع الدعم.');
     return false;
   }
@@ -154,10 +158,28 @@ Future<bool> changePhoneFlow(BuildContext context, String newPhoneDigits) async 
   // حفظ الرقم الجديد في Firestore
   try {
     await FirebaseAuth.instance.currentUser!.getIdToken(true);
-    await FirebaseFirestore.instance
-        .collection('users')
-        .doc(user.uid)
-        .update({'phone': newPhone});
+    final db = FirebaseFirestore.instance;
+    final userRef = db.collection('users').doc(user.uid);
+    if (role == 'provider') {
+      // نفس صيغة رقم الدخول بالضبط (E.164 بلا فراغات مثل +970591234567)
+      // لأن القواعد تقارن phone في private/info برقم الدخول
+      final authPhone =
+          FirebaseAuth.instance.currentUser?.phoneNumber ?? newPhone;
+      // الوثيقتان معًا: كلها أو لا شيء
+      final batch = db.batch();
+      batch.update(userRef, {'phone': authPhone});
+      batch.update(
+        db
+            .collection('providers')
+            .doc(user.uid)
+            .collection('private')
+            .doc('info'),
+        {'phone': authPhone},
+      );
+      await batch.commit();
+    } else {
+      await userRef.update({'phone': newPhone});
+    }
   } catch (e) {
     debugPrint('changePhone save error: $e');
     if (!context.mounted) return false;

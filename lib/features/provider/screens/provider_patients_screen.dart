@@ -84,11 +84,13 @@ class _ProviderPatientsScreenState extends State<ProviderPatientsScreen> {
       ],
     );
   }
+
   /// "السبت، 14 نوفمبر" ← "14 نوفمبر" (و"أمس" و"اليوم" تبقى كما هي)
   String _dateNoDay(String s) {
     final i = s.indexOf('،');
     return i == -1 ? s : s.substring(i + 1).trim();
   }
+
   Widget _metaItem(IconData icon, String text) {
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -111,7 +113,7 @@ class _ProviderPatientsScreenState extends State<ProviderPatientsScreen> {
     );
   }
 
-    Widget _card(BuildContext context, ProviderPatient p) {
+  Widget _card(BuildContext context, ProviderPatient p) {
     final n = p.name.trim();
 
     return GestureDetector(
@@ -191,7 +193,7 @@ class _ProviderPatientsScreenState extends State<ProviderPatientsScreen> {
             const SizedBox(height: 16),
             const Divider(height: 1, thickness: 1, color: _border),
             const SizedBox(height: 16),
-                       Row(
+            Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 _metaItem(
@@ -199,13 +201,13 @@ class _ProviderPatientsScreenState extends State<ProviderPatientsScreen> {
                   'آخر زيارة: ${_dateNoDay(p.lastVisit)}',
                 ),
                 const SizedBox(width: 8),
-                Flexible(
-                  child: _metaItem(Icons.location_on_outlined, p.place),
-                ),
+                Flexible(child: _metaItem(Icons.location_on_outlined, p.place)),
                 const SizedBox(width: 8),
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.primary800,
                     borderRadius: BorderRadius.circular(16),

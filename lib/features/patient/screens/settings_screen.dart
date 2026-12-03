@@ -207,6 +207,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _row(
                 icon: Icons.delete_outline_rounded,
                 title: 'حذف الحساب',
+                subtitle: 'يُحذف حسابك وكل بياناتك بشكل نهائي',
                 danger: true,
                 onTap: _confirmDelete,
               ),

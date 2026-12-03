@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -5,10 +6,14 @@ import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/features/auth/services/change_phone_flow.dart';
 import 'package:my_first_app/features/patient/services/patient_repository.dart';
 import 'package:my_first_app/features/patient/widgets/app_button.dart';
+import 'package:my_first_app/features/provider/services/provider_profile_repository.dart';
 import 'package:my_first_app/features/provider/widgets/provider_dialog.dart';
 
 class ChangePhoneScreen extends StatefulWidget {
-  const ChangePhoneScreen({super.key});
+  /// true: مفتوحة من شاشة مقدّم الرعاية (الافتراضي: المريض)
+  final bool isProvider;
+
+  const ChangePhoneScreen({super.key, this.isProvider = false});
 
   @override
   State<ChangePhoneScreen> createState() => _ChangePhoneScreenState();
@@ -49,7 +54,15 @@ class _ChangePhoneScreenState extends State<ChangePhoneScreen> {
     if (!ok || !mounted) return;
 
     // تحديث الرقم المعروض
-    await PatientRepository.updatePhone(PatientRepository.formatPhone(phone));
+    if (widget.isProvider) {
+      // مقدّم الرعاية: نفس صيغة الدخول المحفوظة في Firestore
+      ProviderProfileRepository.phone =
+          FirebaseAuth.instance.currentUser?.phoneNumber ?? '+970$phone';
+    } else {
+      await PatientRepository.updatePhone(
+        PatientRepository.formatPhone(phone),
+      );
+    }
     if (!mounted) return;
     await showProviderDialog(
       context,
@@ -58,8 +71,14 @@ class _ChangePhoneScreenState extends State<ChangePhoneScreen> {
       confirmText: 'حسنًا',
     );
     if (!mounted) return;
-    // نغلق شاشة تغيير الرقم ثم شاشة التعديل
     final nav = Navigator.of(context);
+    if (widget.isProvider) {
+      // مقدّم الرعاية: التعديل داخل شاشة المعلومات نفسها،
+      // فإغلاق شاشة تغيير الرقم يكفي للرجوع إليها
+      nav.pop();
+      return;
+    }
+    // المريض: نغلق شاشة تغيير الرقم ثم شاشة التعديل
     nav.pop();
     nav.pop();
   }
@@ -132,7 +151,9 @@ class _ChangePhoneScreenState extends State<ChangePhoneScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final currentPhone = PatientRepository.current.value.phone;
+    final currentPhone = widget.isProvider
+        ? ProviderProfileRepository.phoneDisplay
+        : PatientRepository.current.value.phone;
 
     return Directionality(
       textDirection: TextDirection.rtl,

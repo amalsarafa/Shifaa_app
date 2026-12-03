@@ -114,9 +114,7 @@ class ProviderBottomNav extends StatelessWidget {
             borderRadius: BorderRadius.circular(24),
             border: Border.all(color: _border),
           ),
-          child: Row(
-            children: List.generate(_items.length, _navItem),
-          ),
+          child: Row(children: List.generate(_items.length, _navItem)),
         ),
       ),
     );

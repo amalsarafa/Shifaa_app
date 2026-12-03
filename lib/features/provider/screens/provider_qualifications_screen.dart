@@ -1,5 +1,6 @@
 // lib/features/provider/screens/provider_qualifications_screen.dart
 import 'package:flutter/material.dart';
+
 import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/features/provider/services/provider_profile_repository.dart';
 import 'package:my_first_app/features/provider/widgets/app_button.dart';
@@ -16,11 +17,14 @@ class ProviderQualificationsScreen extends StatefulWidget {
 
 class _ProviderQualificationsScreenState
     extends State<ProviderQualificationsScreen> {
-  late final TextEditingController _bio =
-      TextEditingController(text: ProviderProfileRepository.bio);
+  late final TextEditingController _bio = TextEditingController(
+    text: ProviderProfileRepository.bio,
+  );
   late final List<String> _allSkills = [...ProviderProfileRepository.allSkills];
-  late final Set<String> _skills = {...ProviderProfileRepository.selectedSkills};
-  late final List<String> _certs = [...ProviderProfileRepository.certificates];
+  late final Set<String> _skills = {
+    ...ProviderProfileRepository.selectedSkills,
+  };
+  bool _saving = false;
 
   @override
   void initState() {
@@ -46,8 +50,7 @@ class _ProviderQualificationsScreenState
     final sameSkills = _skills.length == r.length && _skills.containsAll(r);
     return _bio.text.trim() != ProviderProfileRepository.bio.trim() ||
         !sameSkills ||
-        !_sameList(_allSkills, ProviderProfileRepository.allSkills) ||
-        !_sameList(_certs, ProviderProfileRepository.certificates);
+        !_sameList(_allSkills, ProviderProfileRepository.allSkills);
   }
 
   String _yearsText(int n) {
@@ -70,157 +73,14 @@ class _ProviderQualificationsScreenState
     });
   }
 
-  Future<void> _addCert() async {
-    final nameCtrl = TextEditingController();
-    String? file;
-
-    final name = await showDialog<String>(
-      context: context,
-      builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: StatefulBuilder(
-          builder: (ctx, setD) {
-            final ready = nameCtrl.text.trim().isNotEmpty && file != null;
-
-            return Dialog(
-              backgroundColor: AppColors.white,
-              insetPadding: const EdgeInsets.all(16),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text(
-                      'إضافة شهادة',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.neutralDarkActive,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: nameCtrl,
-                      onChanged: (_) => setD(() {}),
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: AppColors.neutralDarkActive,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: 'اسم الشهادة',
-                        hintStyle: const TextStyle(
-                          fontSize: 13,
-                          color: AppColors.neutralDark,
-                        ),
-                        filled: true,
-                        fillColor: AppColors.white,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 12,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: const BorderSide(color: AppColors.border),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: const BorderSide(color: AppColors.border),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide:
-                              const BorderSide(color: AppColors.primary600),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(16),
-                      // 🔥 لاحقاً: اختيار ملف حقيقي (file_picker) ورفعه إلى Supabase
-                      onTap: () => setD(() => file = 'شهادة.pdf'),
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: file == null
-                              ? AppColors.white
-                              : AppColors.primary50,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: file == null
-                                ? AppColors.border
-                                : AppColors.primary600,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              file == null
-                                  ? Icons.attach_file
-                                  : Icons.check_circle_outline,
-                              size: 20,
-                              color: AppColors.primary700,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              file ?? 'إرفاق صورة أو ملف',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.primary700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: AppButton(
-                            text: 'إضافة',
-                            onPressed: ready
-                                ? () => Navigator.pop(ctx, nameCtrl.text.trim())
-                                : null,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: AppButton(
-                            text: 'إلغاء',
-                            backgroundColor: AppColors.white,
-                            foregroundColor: AppColors.neutralDarkActive,
-                            borderColor: AppColors.border,
-                            onPressed: () => Navigator.pop(ctx),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-
-    if (name == null) return;
-    setState(() => _certs.add(name));
-  }
-
   Future<void> _save() async {
-    if (!_hasChanges) return; // ما في شي يتحفظ
+    // ما في شي يتحفظ، أو الحفظ شغّال أصلًا
+    if (!_hasChanges || _saving) return;
     if (_bio.text.trim().isEmpty) {
       await showProviderDialog(
         context,
         title: 'النبذة فارغة',
-        message: 'اكتبي نبذة قصيرة عنك تظهر للمرضى.',
+        message: 'يرجى كتابة نبذة قصيرة عنك تظهر للمرضى.',
         confirmText: 'حسنًا',
       );
       return;
@@ -228,17 +88,36 @@ class _ProviderQualificationsScreenState
     if (_skills.isEmpty) {
       await showProviderDialog(
         context,
-        title: 'اختاري مهارة',
-        message: 'اختاري مهارة واحدة على الأقل.',
+        title: 'لا توجد مهارات',
+        message: 'يرجى اختيار مهارة واحدة على الأقل.',
         confirmText: 'حسنًا',
       );
       return;
     }
-    ProviderProfileRepository.bio = _bio.text.trim();
-    ProviderProfileRepository.allSkills = [..._allSkills];
-    ProviderProfileRepository.selectedSkills = {..._skills};
-    ProviderProfileRepository.certificates = [..._certs];
+
+    setState(() => _saving = true);
+    try {
+      // نحفظ في Firestore، والمستودع يحدّث نسخته المحلية بعد النجاح
+      await ProviderProfileRepository.saveQualifications(
+        bio: _bio.text.trim(),
+        skills: _skills,
+      );
+    } catch (e) {
+      debugPrint('saveQualifications error: $e');
+      if (mounted) {
+        setState(() => _saving = false);
+        await showProviderDialog(
+          context,
+          title: 'تعذّر الحفظ',
+          message: 'يُرجى التأكد من الاتصال بالإنترنت ثم المحاولة مرة أخرى.',
+          confirmText: 'حسنًا',
+        );
+      }
+      return;
+    }
+
     if (!mounted) return;
+    setState(() => _saving = false);
     await showProviderDialog(
       context,
       title: 'تم الحفظ',
@@ -316,17 +195,23 @@ class _ProviderQualificationsScreenState
   @override
   Widget build(BuildContext context) {
     const divider = Divider(height: 1, color: AppColors.border);
-    const verified = Icon(Icons.verified_outlined,
-        size: 20, color: AppColors.successNormal);
+    const verified = Icon(
+      Icons.verified_outlined,
+      size: 20,
+      color: AppColors.successNormal,
+    );
 
     return ProviderSubScaffold(
       title: 'المؤهلات والخبرة',
-      // معطّل لحد ما يصير تغيير
+      // معطّل لحد ما يصير تغيير، وما بينضغط أثناء الحفظ
       bottom: IgnorePointer(
-        ignoring: !_hasChanges,
+        ignoring: !_hasChanges || _saving,
         child: Opacity(
           opacity: _hasChanges ? 1 : 0.5,
-          child: AppButton(text: 'حفظ التغييرات', onPressed: _save),
+          child: AppButton(
+            text: _saving ? 'جارٍ الحفظ...' : 'حفظ التغييرات',
+            onPressed: _save,
+          ),
         ),
       ),
       children: [
@@ -347,7 +232,7 @@ class _ProviderQualificationsScreenState
               border: InputBorder.none,
               isDense: true,
               contentPadding: EdgeInsets.zero,
-              hintText: 'اكتبي نبذة قصيرة عنك',
+              hintText: 'نبذة قصيرة عنك',
             ),
           ),
         ),
@@ -359,9 +244,9 @@ class _ProviderQualificationsScreenState
             children: [
               _kv(
                 'التخصص',
-                const Text(
+                Text(
                   ProviderProfileRepository.specialty,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                     color: AppColors.neutralDarkActive,
@@ -385,11 +270,11 @@ class _ProviderQualificationsScreenState
         ),
         const SizedBox(height: 8),
         const Text(
-          'التخصص وسنوات الخبرة تُراجَع عند الانضمام، ولتغييرها تواصلي مع الدعم.',
+          'التخصص وسنوات الخبرة تُراجَع عند الانضمام، ولتغييرها يُرجى التواصل مع الدعم.',
           style: TextStyle(fontSize: 12, color: AppColors.neutralDark),
         ),
         const SizedBox(height: 16),
-        const ProviderSectionHeader('المهارات', hint: 'اختاري ما تتقنينه'),
+        const ProviderSectionHeader('المهارات', hint: 'مهاراتك'),
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -411,7 +296,7 @@ class _ProviderQualificationsScreenState
           ],
         ),
         const SizedBox(height: 16),
-        const ProviderSectionHeader('المستندات والشهادات'),
+        const ProviderSectionHeader('المستندات'),
         Container(
           decoration: providerCardDecoration(),
           child: Column(
@@ -429,30 +314,8 @@ class _ProviderQualificationsScreenState
                 icon: Icons.credit_card_outlined,
                 trailing: verified,
               ),
-              for (var i = 0; i < _certs.length; i++) ...[
-                divider,
-                _docRow(
-                  title: _certs[i],
-                  subtitle: 'شهادة مرفقة',
-                  icon: Icons.workspace_premium_outlined,
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline,
-                        size: 20, color: AppColors.error600),
-                    onPressed: () => setState(() => _certs.removeAt(i)),
-                  ),
-                ),
-              ],
             ],
           ),
-        ),
-        const SizedBox(height: 16),
-        AppButton(
-          text: 'إضافة شهادة',
-          icon: Icons.add,
-          backgroundColor: AppColors.white,
-          foregroundColor: AppColors.primary700,
-          borderColor: AppColors.primary600,
-          onPressed: _addCert,
         ),
       ],
     );

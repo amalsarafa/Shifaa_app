@@ -1,5 +1,6 @@
 // lib/features/provider/screens/provider_services_screen.dart
 import 'package:flutter/material.dart';
+
 import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/features/provider/services/provider_profile_repository.dart';
 import 'package:my_first_app/features/provider/widgets/app_button.dart';
@@ -18,6 +19,8 @@ class _ProviderServicesScreenState extends State<ProviderServicesScreen> {
       .map((s) => s.enabled)
       .toList();
 
+  bool _saving = false;
+
   int get _count => _enabled.where((e) => e).length;
 
   /// هل تغيّر تفعيل أي خدمة عن المحفوظ؟
@@ -30,23 +33,49 @@ class _ProviderServicesScreenState extends State<ProviderServicesScreen> {
   }
 
   Future<void> _save() async {
-    if (!_hasChanges) return; // ما في شي يتحفظ
+    // ما في شي يتحفظ، أو الحفظ شغّال أصلًا
+    if (!_hasChanges || _saving) return;
     if (_count == 0) {
       await showProviderDialog(
         context,
-        title: 'فعّلي خدمة واحدة على الأقل',
+        title: 'يلزم تفعيل خدمة واحدة على الأقل',
         message: 'لا يمكن حفظ التغييرات بدون أي خدمة مفعّلة.',
         confirmText: 'حسنًا',
       );
       return;
     }
-    for (var i = 0; i < _enabled.length; i++) {
-      ProviderProfileRepository.services[i].enabled = _enabled[i];
+
+    // أسماء الخدمات المفعّلة فقط
+    final services = ProviderProfileRepository.services;
+    final names = {
+      for (var i = 0; i < _enabled.length; i++)
+        if (_enabled[i]) services[i].name,
+    };
+
+    setState(() => _saving = true);
+    try {
+      // نحفظ في Firestore، والمستودع يحدّث نسخته المحلية بعد النجاح
+      await ProviderProfileRepository.saveServices(names);
+    } catch (e) {
+      debugPrint('saveServices error: $e');
+      if (mounted) {
+        setState(() => _saving = false);
+        await showProviderDialog(
+          context,
+          title: 'تعذّر الحفظ',
+          message: 'يُرجى التأكد من الاتصال بالإنترنت ثم المحاولة مرة أخرى.',
+          confirmText: 'حسنًا',
+        );
+      }
+      return;
     }
+
+    if (!mounted) return;
+    setState(() => _saving = false);
     await showProviderDialog(
       context,
       title: 'تم الحفظ',
-      message: 'تم تحديث الخدمات التي تقدمينها.',
+      message: 'تم تحديث خدماتك.',
       confirmText: 'حسنًا',
     );
     if (mounted) Navigator.pop(context);
@@ -57,12 +86,15 @@ class _ProviderServicesScreenState extends State<ProviderServicesScreen> {
     final services = ProviderProfileRepository.services;
     return ProviderSubScaffold(
       title: 'الخدمات التي أقدمها',
-      // معطّل لحد ما يصير تغيير
+      // معطّل لحد ما يصير تغيير، وما بينضغط أثناء الحفظ
       bottom: IgnorePointer(
-        ignoring: !_hasChanges,
+        ignoring: !_hasChanges || _saving,
         child: Opacity(
           opacity: _hasChanges ? 1 : 0.5,
-          child: AppButton(text: 'حفظ التغييرات', onPressed: _save),
+          child: AppButton(
+            text: _saving ? 'جارٍ الحفظ...' : 'حفظ التغييرات',
+            onPressed: _save,
+          ),
         ),
       ),
       children: [
@@ -86,8 +118,11 @@ class _ProviderServicesScreenState extends State<ProviderServicesScreen> {
                           color: AppColors.primary50,
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: Icon(services[i].icon,
-                            size: 20, color: AppColors.primary600),
+                        child: Icon(
+                          services[i].icon,
+                          size: 20,
+                          color: AppColors.primary600,
+                        ),
                       ),
                       const SizedBox(width: 16),
                       Expanded(
@@ -137,7 +172,7 @@ class _ProviderServicesScreenState extends State<ProviderServicesScreen> {
         ),
         const SizedBox(height: 8),
         const Text(
-          'فعّلي الخدمات التي تقدمينها فقط، فلا تصلك طلبات لغيرها. تظهر أقسام أخرى هنا عند إضافتها للتطبيق.',
+          'يُرجى تفعيل الخدمات التي تقدّمها فقط، فلا تصلك طلبات لغيرها. تظهر أقسام أخرى هنا عند إضافتها للتطبيق.',
           style: TextStyle(
             fontSize: 12,
             height: 1.5,
@@ -158,7 +193,7 @@ class _ProviderServicesScreenState extends State<ProviderServicesScreen> {
               SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'الأسعار تحددها المنصة وتظهر للمريض كما هي. الأجر يُدفع نقدًا عند الزيارة، وتؤكدين استلامه في تقرير الزيارة.',
+                  'الأسعار تحددها المنصة وتظهر للمريض كما هي. الأجر يُدفع نقدًا عند الزيارة، ويُؤكَّد استلامه في تقرير الزيارة.',
                   style: TextStyle(
                     fontSize: 13,
                     height: 1.5,

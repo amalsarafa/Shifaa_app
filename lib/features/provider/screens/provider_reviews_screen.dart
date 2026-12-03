@@ -135,8 +135,7 @@ class _ProviderReviewsScreenState extends State<ProviderReviewsScreen> {
           Expanded(
             child: Column(
               children: [
-                for (var s = 5; s >= 1; s--)
-                  _barRow(s, counts[s] ?? 0, total),
+                for (var s = 5; s >= 1; s--) _barRow(s, counts[s] ?? 0, total),
               ],
             ),
           ),

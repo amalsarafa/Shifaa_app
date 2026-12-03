@@ -53,8 +53,9 @@ Future<bool?> showProviderDialog(
                       height: 44,
                       fontSize: 13,
                       text: confirmText,
-                      backgroundColor:
-                          danger ? AppColors.error700 : AppColors.primary600,
+                      backgroundColor: danger
+                          ? AppColors.error700
+                          : AppColors.primary600,
                       onPressed: () => Navigator.pop(ctx, true),
                     ),
                   ),

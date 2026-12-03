@@ -1,17 +1,21 @@
 // lib/features/auth/screens/provider_signup_screen.dart
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:image_picker/image_picker.dart';
+
 import 'package:my_first_app/core/constants/gaza_governorates.dart';
 import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/features/auth/screens/verification_screen.dart';
 import 'package:my_first_app/features/auth/services/auth_role_repository.dart';
 import 'package:my_first_app/features/auth/services/route_resolver.dart';
 import 'package:my_first_app/features/auth/widgets/join_stepper.dart';
+import 'package:my_first_app/features/patient/services/patient_repository.dart';
 import 'package:my_first_app/features/patient/widgets/app_button.dart';
 import 'package:my_first_app/features/provider/widgets/provider_dialog.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+
 /// خيارات الانضمام 🔥 Firebase/Supabase: تُقرأ من قاعدة البيانات لاحقًا
 class ProviderJoinOptions {
   ProviderJoinOptions._();
@@ -49,6 +53,8 @@ class _ProviderSignupScreenState extends State<ProviderSignupScreen> {
   final _emailCtrl = TextEditingController();
   final _addressCtrl = TextEditingController();
   String? _governorate;
+  String? _gender; // 'ذكر' أو 'أنثى'
+  DateTime? _birthDate;
 
   // ── الخطوة 2
   String? _specialty;
@@ -64,6 +70,7 @@ class _ProviderSignupScreenState extends State<ProviderSignupScreen> {
   String? _photoPath;
   bool _agreed = false;
   bool _sending = false;
+
   /// رسائل الخطأ تحت كل حقل (المفتاح = اسم الحقل)
   final Map<String, String> _errors = {};
 
@@ -108,6 +115,16 @@ class _ProviderSignupScreenState extends State<ProviderSignupScreen> {
     if (_idCtrl.text.trim().length != 9) {
       e['id'] = 'رقم الهوية يتكوّن من 9 أرقام';
     }
+    if (_gender == null) e['gender'] = 'اختر الجنس';
+    // تاريخ الميلاد: مطلوب، والعمر لازم يكون 18 سنة كاملة على الأقل
+    final now = DateTime.now();
+    // آخر تاريخ ميلاد مقبول: نفس اليوم والشهر قبل 18 سنة
+    final latestAllowed = DateTime(now.year - 18, now.month, now.day);
+    if (_birthDate == null) {
+      e['birthDate'] = 'اختر تاريخ الميلاد';
+    } else if (_birthDate!.isAfter(latestAllowed)) {
+      e['birthDate'] = 'يجب ألا يقل العمر عن 18 سنة';
+    }
     if (_phone.length != 9) e['phone'] = 'أدخل رقم هاتف صحيح مكوّن من 9 أرقام';
     // البريد اختياري: نتحقق من الصيغة فقط إن كُتب
     final email = _emailCtrl.text.trim();
@@ -116,10 +133,14 @@ class _ProviderSignupScreenState extends State<ProviderSignupScreen> {
       e['email'] = 'صيغة البريد الإلكتروني غير صحيحة';
     }
     if (_governorate == null) e['governorate'] = 'اختر المحافظة';
-    if (_addressCtrl.text.trim().isEmpty) e['address'] = 'اكتب العنوان التفصيلي';
-    setState(() => _errors
-      ..clear()
-      ..addAll(e));
+    if (_addressCtrl.text.trim().isEmpty) {
+      e['address'] = 'اكتب العنوان التفصيلي';
+    }
+    setState(
+      () => _errors
+        ..clear()
+        ..addAll(e),
+    );
     return e.isEmpty;
   }
 
@@ -136,9 +157,11 @@ class _ProviderSignupScreenState extends State<ProviderSignupScreen> {
           ? 'اكتب اسم الخدمة الأخرى'
           : 'اختر خدمة واحدة على الأقل';
     }
-    setState(() => _errors
-      ..clear()
-      ..addAll(e));
+    setState(
+      () => _errors
+        ..clear()
+        ..addAll(e),
+    );
     return e.isEmpty;
   }
 
@@ -153,7 +176,7 @@ class _ProviderSignupScreenState extends State<ProviderSignupScreen> {
       _photoPath != null &&
       _agreed;
 
-    Future<void> _submit() async {
+  Future<void> _submit() async {
     if (!_canSubmit || _sending) return;
     setState(() => _sending = true);
 
@@ -165,7 +188,8 @@ class _ProviderSignupScreenState extends State<ProviderSignupScreen> {
         await showProviderDialog(
           context,
           title: 'تعذّر إرسال الرمز',
-          message: 'تحقق من الرقم والاتصال بالإنترنت ثم حاول مرة أخرى.',
+          message:
+              'يُرجى التحقق من الرقم والاتصال بالإنترنت ثم المحاولة مرة أخرى.',
           confirmText: 'حسنًا',
         );
         return;
@@ -198,6 +222,8 @@ class _ProviderSignupScreenState extends State<ProviderSignupScreen> {
         name: _nameCtrl.text.trim(),
         extra: {
           'nationalId': _idCtrl.text.trim(),
+          'gender': _gender,
+          'birthDate': _birthDate?.toIso8601String(),
           'email': _emailCtrl.text.trim(),
           'governorate': _governorate,
           'address': _addressCtrl.text.trim(),
@@ -214,7 +240,7 @@ class _ProviderSignupScreenState extends State<ProviderSignupScreen> {
       await showProviderDialog(
         vctx,
         title: 'تعذّر إرسال الطلب',
-        message: 'حاول مرة أخرى لاحقًا.',
+        message: 'يُرجى المحاولة مرة أخرى لاحقًا.',
         confirmText: 'حسنًا',
       );
       if (!vctx.mounted) return;
@@ -298,7 +324,10 @@ class _ProviderSignupScreenState extends State<ProviderSignupScreen> {
           if (trailing != null)
             Text(
               trailing,
-              style: const TextStyle(fontSize: 12, color: AppColors.neutralDark),
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.neutralDark,
+              ),
             ),
         ],
       ),
@@ -353,12 +382,12 @@ class _ProviderSignupScreenState extends State<ProviderSignupScreen> {
   }
 
   BoxDecoration _box(String key) => BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: _errors.containsKey(key) ? AppColors.error500 : AppColors.border,
-        ),
-      );
+    color: AppColors.white,
+    borderRadius: BorderRadius.circular(12),
+    border: Border.all(
+      color: _errors.containsKey(key) ? AppColors.error500 : AppColors.border,
+    ),
+  );
 
   /// حقل نص بارتفاع 48 بنفس شكل حقول المشروع
   Widget _field({
@@ -455,6 +484,107 @@ class _ProviderSignupScreenState extends State<ProviderSignupScreen> {
         ),
         _errorText(keyName),
       ],
+    );
+  }
+
+  /// زر اختيار الجنس (نفس أسلوب شاشة تعديل المعلومات الشخصية)
+  Widget _genderOption(String value) {
+    final selected = _gender == value;
+    final hasError = _errors.containsKey('gender');
+    return Expanded(
+      child: GestureDetector(
+        onTap: () {
+          _clearError('gender');
+          setState(() => _gender = value);
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          height: 48,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? AppColors.primary50 : AppColors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected
+                  ? AppColors.primary500
+                  : hasError
+                  ? AppColors.error500
+                  : AppColors.border,
+            ),
+          ),
+          child: Text(
+            value,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: selected
+                  ? AppColors.primary800
+                  : AppColors.neutralDarkActive,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickBirthDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _birthDate ?? now,
+      firstDate: DateTime(1900),
+      lastDate: now,
+      helpText: 'اختر تاريخ الميلاد',
+      builder: (context, child) => Theme(
+        data: Theme.of(context).copyWith(
+          colorScheme: Theme.of(context).colorScheme.copyWith(
+            primary: AppColors.primary600,
+            onPrimary: AppColors.white,
+            surface: AppColors.white,
+            onSurface: AppColors.neutralDarkActive,
+          ),
+          datePickerTheme: const DatePickerThemeData(
+            backgroundColor: AppColors.white,
+            surfaceTintColor: Colors.transparent,
+          ),
+        ),
+        child: child!,
+      ),
+    );
+    if (picked == null) return;
+    _clearError('birthDate');
+    setState(() => _birthDate = picked);
+  }
+
+  Widget _birthDateField() {
+    final empty = _birthDate == null;
+    return GestureDetector(
+      onTap: _pickBirthDate,
+      child: Container(
+        height: 48,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        decoration: _box('birthDate'),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                empty ? 'اختر التاريخ' : Patient.formatDate(_birthDate!),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: empty
+                      ? AppColors.neutralNormal
+                      : AppColors.neutralDarkActive,
+                ),
+              ),
+            ),
+            const Icon(
+              Icons.calendar_today_outlined,
+              size: 18,
+              color: AppColors.primary600,
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -567,6 +697,20 @@ class _ProviderSignupScreenState extends State<ProviderSignupScreen> {
       ),
       _note('يُستخدم للتحقق من هويتك ولا يظهر للمرضى.'),
       const SizedBox(height: 16),
+      _label('الجنس'),
+      Row(
+        children: [
+          _genderOption('ذكر'),
+          const SizedBox(width: 8),
+          _genderOption('أنثى'),
+        ],
+      ),
+      _errorText('gender'),
+      const SizedBox(height: 16),
+      _label('تاريخ الميلاد'),
+      _birthDateField(),
+      _errorText('birthDate'),
+      const SizedBox(height: 16),
       _phoneField(),
       const SizedBox(height: 16),
       _field(
@@ -612,7 +756,10 @@ class _ProviderSignupScreenState extends State<ProviderSignupScreen> {
             Checkbox(
               value: value,
               activeColor: AppColors.primary600,
-              side: const BorderSide(color: AppColors.neutralNormal, width: 1.5),
+              side: const BorderSide(
+                color: AppColors.neutralNormal,
+                width: 1.5,
+              ),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(4),
               ),
@@ -906,25 +1053,39 @@ class _ProviderSignupScreenState extends State<ProviderSignupScreen> {
                     color: AppColors.neutralDarkActive,
                   ),
                 ),
-                GestureDetector(
-                  onTap: () => Navigator.pushNamed(context, 'Terms'),
-                  child: const Text(
-                    'الشروط وسياسة الخصوصية',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.primary500,
-                      decoration: TextDecoration.underline,
-                      decorationColor: AppColors.primary500,
-                    ),
+                // رابطان منفصلان: الشروط، وسياسة الخصوصية
+                _agreeLink('الشروط', 'ProviderTerms'),
+                const Text(
+                  ' و',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: AppColors.neutralDarkActive,
                   ),
                 ),
+                _agreeLink('سياسة الخصوصية', 'ProviderPrivacyPolicy'),
               ],
             ),
           ),
         ],
       ),
     ];
+  }
+
+  /// رابط داخل سطر الموافقة (نفس شكل الرابط السابق)
+  Widget _agreeLink(String text, String route) {
+    return GestureDetector(
+      onTap: () => Navigator.pushNamed(context, route),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: AppColors.primary500,
+          decoration: TextDecoration.underline,
+          decorationColor: AppColors.primary500,
+        ),
+      ),
+    );
   }
 
   // ───────────────────────── الأزرار السفلية ─────────────────────────
@@ -949,15 +1110,25 @@ class _ProviderSignupScreenState extends State<ProviderSignupScreen> {
         children: [
           Expanded(
             flex: 2,
-            child: AppButton(
-              text: isLast ? 'إرسال الطلب' : 'التالي',
-              fontSize: 15,
-              // إرسال الطلب معطّل لحد ما تكتمل المستندات والموافقة
-              onPressed: isLast ? (_canSubmit ? _submit : null) : _next,
+            // أثناء الإرسال نمنع الضغط بـ IgnorePointer بدل تعطيل الزر،
+            // حتى يحتفظ بلونه (الرمادي يعني فقط أن المستندات لم تكتمل)
+            child: IgnorePointer(
+              ignoring: _sending,
+              child: AppButton(
+                text: isLast
+                    ? (_sending ? 'جارٍ الإرسال...' : 'إرسال الطلب')
+                    : 'التالي',
+                fontSize: 15,
+                // إرسال الطلب معطّل لحد ما تكتمل المستندات والموافقة
+                onPressed: isLast ? (_canSubmit ? _submit : null) : _next,
+              ),
             ),
           ),
           const SizedBox(width: 8),
-          Expanded(child: _previousButton()),
+          // نمنع الرجوع للخطوة السابقة أثناء إرسال الطلب
+          Expanded(
+            child: IgnorePointer(ignoring: _sending, child: _previousButton()),
+          ),
         ],
       );
     }

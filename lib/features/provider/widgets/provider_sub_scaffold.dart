@@ -4,15 +4,16 @@ import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/features/provider/widgets/app_button.dart';
 
 BoxDecoration providerCardDecoration() => BoxDecoration(
-      color: AppColors.white,
-      borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: AppColors.border),
-    );
+  color: AppColors.white,
+  borderRadius: BorderRadius.circular(16),
+  border: Border.all(color: AppColors.border),
+);
 
 /// هيكل مشترك للشاشات الفرعية داخل حسابي
 class ProviderSubScaffold extends StatelessWidget {
   final String title;
   final List<Widget> children;
+
   /// الزر السفلي (اختياري، null = بدون شريط سفلي)
   final Widget? bottom;
 
@@ -115,7 +116,11 @@ class ProviderSectionHeader extends StatelessWidget {
 class ProviderSwitch extends StatelessWidget {
   final bool value;
   final ValueChanged<bool> onChanged;
-  const ProviderSwitch({super.key, required this.value, required this.onChanged});
+  const ProviderSwitch({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -187,7 +192,8 @@ Future<String?> showProviderTextDialog(
 }) {
   return showDialog<String>(
     context: context,
-    builder: (_) => _TextDialog(title: title, hint: hint, confirmText: confirmText),
+    builder: (_) =>
+        _TextDialog(title: title, hint: hint, confirmText: confirmText),
   );
 }
 

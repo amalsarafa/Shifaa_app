@@ -169,7 +169,10 @@ class _ProviderVisitReportScreenState extends State<ProviderVisitReportScreen> {
           if (sub != null)
             Text(
               sub,
-              style: const TextStyle(fontSize: 12, color: AppColors.neutralDark),
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.neutralDark,
+              ),
             ),
         ],
       ),

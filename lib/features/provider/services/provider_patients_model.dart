@@ -37,18 +37,18 @@ class ProviderPatientsRepository {
   };
 
   /// المرضى الذين لهم زيارة مكتملة فقط، الأحدث زيارةً أولاً
-  static List<ProviderPatient> fromAppointments(
-    List<ProviderAppointment> all,
-  ) {
+  static List<ProviderPatient> fromAppointments(List<ProviderAppointment> all) {
     final order = <String>[];
     final groups = <String, List<ProviderAppointment>>{};
 
     for (final a in all) {
       if (a.status != ProviderApptStatus.completed) continue;
-      groups.putIfAbsent(a.patientId, () {
-        order.add(a.patientId);
-        return [];
-      }).add(a);
+      groups
+          .putIfAbsent(a.patientId, () {
+            order.add(a.patientId);
+            return [];
+          })
+          .add(a);
     }
 
     return [

@@ -226,7 +226,7 @@ class _PatientWelcomeScreenState extends State<PatientWelcomeScreen> {
                     )
                   else
                     const Icon(
-                      Icons.chevron_left_rounded,
+                      Icons.chevron_right_rounded,
                       size: 20,
                       color: AppColors.primary600,
                     ),

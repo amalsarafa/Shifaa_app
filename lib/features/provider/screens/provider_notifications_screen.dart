@@ -59,8 +59,7 @@ class _ProviderNotificationsScreenState
         items: [
           _NotificationItem(
             title: 'طلب حجز جديد',
-            body:
-                'وصلك طلب من منى يوسف لخدمة الرعاية التمريضية اليوم الساعة 3:30 م.',
+            body: 'وصلك طلب من منى يوسف لخدمة الرعاية التمريضية اليوم الساعة 3:30 م.',
             time: 'الآن',
             icon: Icons.event_note_outlined,
             iconColor: AppColors.primary600,
@@ -119,9 +118,9 @@ class _ProviderNotificationsScreenState
   }
 
   int get _unreadCount => _sections.fold(
-        0,
-        (sum, s) => sum + s.items.where((i) => i.unread).length,
-      );
+    0,
+    (sum, s) => sum + s.items.where((i) => i.unread).length,
+  );
 
   void _markAsRead(_NotificationItem item) {
     if (!item.unread) return;
@@ -166,7 +165,7 @@ class _ProviderNotificationsScreenState
         children: [
           Align(
             alignment: AlignmentDirectional.centerStart,
-               child: IconButton(
+            child: IconButton(
               onPressed: () => Navigator.pop(context),
               color: AppColors.neutralDarkActive,
               icon: const Icon(Icons.arrow_back_ios_new, size: 20),
@@ -251,10 +250,7 @@ class _ProviderNotificationsScreenState
             ),
           ),
           for (final item in section.items)
-            _NotificationCard(
-              item: item,
-              onTap: () => _markAsRead(item),
-            ),
+            _NotificationCard(item: item, onTap: () => _markAsRead(item)),
           const SizedBox(height: 8),
         ],
       ],
@@ -311,8 +307,9 @@ class _NotificationCard extends StatelessWidget {
                         item.title,
                         style: TextStyle(
                           fontSize: 14,
-                          fontWeight:
-                              item.unread ? FontWeight.w700 : FontWeight.w600,
+                          fontWeight: item.unread
+                              ? FontWeight.w700
+                              : FontWeight.w600,
                           color: AppColors.neutralDarkActive,
                         ),
                       ),

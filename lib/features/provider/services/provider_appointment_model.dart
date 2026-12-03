@@ -1,5 +1,6 @@
 // lib/features/provider/services/provider_appointment_model.dart
 import 'package:flutter/foundation.dart';
+
 import 'package:my_first_app/core/models/visit_report.dart';
 
 // تقرير الزيارة صار مشتركاً في core، نعيد تصديره لملفات مقدم الرعاية
@@ -184,9 +185,6 @@ class ProviderAppointment {
 
 /// مصدر بيانات وهمي مشترك 🔥 لاحقاً: يُستبدل بـ Firebase
 class ProviderAppointmentRepository {
-  static const String providerName = 'سارة محمد';
-  static const String providerRole = 'ممرضة مسجلة';
-
   static const PatientMedicalInfo defaultMedical = PatientMedicalInfo(
     bloodType: 'O+',
     heightCm: 175,
