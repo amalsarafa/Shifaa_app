@@ -8,8 +8,14 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import 'package:my_first_app/core/services/notifications_repository.dart';
+import 'package:my_first_app/features/admin/services/admin_repository.dart';
+import 'package:my_first_app/features/patient/services/appointment_model.dart';
+import 'package:my_first_app/features/patient/services/appointment_repository.dart';
 import 'package:my_first_app/features/patient/services/medical_record_repository.dart';
 import 'package:my_first_app/features/patient/services/patient_repository.dart';
+import 'package:my_first_app/features/provider/services/provider_appointment_model.dart';
+import 'package:my_first_app/features/provider/services/provider_reviews_repository.dart';
 
 enum ApplicationStatus { pending, approved, rejected }
 
@@ -17,7 +23,19 @@ enum ApplicationStatus { pending, approved, rejected }
 enum SubmitResult { ok, patient, existing }
 
 /// نتيجة حذف الحساب
-enum DeleteResult { ok, needsRecentLogin, failed }
+enum DeleteResult {
+  ok,
+  needsRecentLogin,
+  // مريض: زيارة مؤكدة باقٍ عليها أقل من ساعتين (أو بدأت ولم تنتهِ)
+  blockedSoonVisit,
+  // مقدم: مواعيد مؤكدة قادمة يجب إلغاؤها أولًا
+  blockedUpcoming,
+  // انقطاع أو انتهاء المهلة
+  offline,
+  // رفضت القواعد إحدى الخطوات
+  notAllowed,
+  failed,
+}
 
 /// نتيجة إرسال رمز التحقق
 class SentCode {
@@ -142,6 +160,11 @@ class AuthRoleRepository {
     application.value = null;
     PatientRepository.reset();
     MedicalRecordRepository.reset();
+    await AppointmentRepository.reset();
+    await ProviderAppointmentRepository.clear();
+    await ProviderReviewsRepository.clear();
+    await NotificationsRepository.clear();
+    await AdminRepository.clear();
   }
 
   /// تسجيل الخروج الكامل: يوقف الاستماع ثم يخرج من Firebase
@@ -150,9 +173,24 @@ class AuthRoleRepository {
     await FirebaseAuth.instance.signOut();
   }
 
-  /// يحذف بيانات المستخدم من Firestore ثم حسابه من Firebase Auth
-  /// 🔥 لاحقًا: حذف العناوين والسجل الطبي، وإبقاء الاسم الأول والخدمة
-  /// والتاريخ والتقرير في الحجوزات السابقة
+  // ───────────────────────── حذف الحساب ─────────────────────────
+  /// مهلة كل خطوة من خطوات الحذف
+  static const Duration _deleteTimeout = Duration(seconds: 15);
+
+  /// سبب الرفض التلقائي لطلبات المقدم المعلّقة عند حذف حسابه
+  static const String _deletedDeclineReason = 'تم حذف حساب مقدم الرعاية';
+
+  /// يحذف الحساب بهذا الترتيب (كل خطوة آمنة للإعادة لو فشل ما بعدها):
+  /// 1. يقرأ الحجوزات من الخادم ويفحص الموانع (من التطبيق فقط، القواعد لا تستعلم):
+  ///    - مريض: حجز مؤكد باقٍ على موعده أقل من ساعتين ولم ينتهِ
+  ///    - مقدم: أي حجز مؤكد لم ينتهِ موعده
+  /// 2. يفحص حداثة الدخول (قبل أي كتابة، حتى لا نحذف نصف البيانات ثم نطلب رمزًا)
+  /// 3. يلغي حجوزات المريض المعلّقة والمؤكدة القادمة، ويرفض طلبات المقدم المعلّقة
+  ///    (بنفس دوال الإلغاء والرفض، فتُحذف الأقفال). الملغي سابقًا يُتخطّى عند الإعادة
+  /// 4. يحذف private/patient من كل حجوزات المريض، والعناوين والسجل الطبي والإشعارات،
+  ///    وبيانات المقدم الخاصة ومستنده، ثم users وjoinRequests (حذف غير الموجود لا يفشل)
+  /// 5. يحذف حساب Firebase Auth
+  /// الحجوزات السابقة تبقى بالاسم الأول والخدمة، والتقييمات تبقى.
   /// skipRecentCheck: بعد إعادة التحقق مباشرة، لأن lastSignInTime لا يتحدّث لنفس المستخدم
   static Future<DeleteResult> deleteAccount({
     bool skipRecentCheck = false,
@@ -169,56 +207,146 @@ class AuthRoleRepository {
     } catch (_) {}
     debugPrint('deleteAccount: after reload'); // تشخيص
 
-    // Firebase يشترط دخولًا حديثًا لحذف الحساب
-    final last = FirebaseAuth.instance.currentUser?.metadata.lastSignInTime;
-    debugPrint(
-      'deleteAccount: lastSignIn=$last now=${DateTime.now()}',
-    ); // تشخيص
-    if (!skipRecentCheck &&
-        (last == null || DateTime.now().difference(last).inMinutes >= 4)) {
-      debugPrint('deleteAccount -> needsRecentLogin (old sign-in)'); // تشخيص
-      return DeleteResult.needsRecentLogin;
-    }
-
     final db = FirebaseFirestore.instance;
+    final uid = user.uid;
     try {
+      // 1) الحجوزات من الخادم + الموانع
+      final mine = await AppointmentRepository.fetchFromServer(uid);
+      final asProvider = await ProviderAppointmentRepository.fetchFromServer(
+        uid,
+      );
+      final now = DateTime.now();
+
+      for (final a in mine.items) {
+        if (a.status != AppointmentStatus.confirmed) continue;
+        final minutes = a.durationMinutes > 0
+            ? a.durationMinutes
+            : a.service.visitMinutes;
+        final endsAt = a.startsAt.add(Duration(minutes: minutes));
+        if (!AppointmentRepository.canCancel(a, now) && now.isBefore(endsAt)) {
+          debugPrint('deleteAccount -> blockedSoonVisit (${a.id})'); // تشخيص
+          return DeleteResult.blockedSoonVisit;
+        }
+      }
+      for (final a in asProvider) {
+        if (a.status == ProviderApptStatus.confirmed &&
+            now.isBefore(a.endsAt)) {
+          debugPrint('deleteAccount -> blockedUpcoming (${a.id})'); // تشخيص
+          return DeleteResult.blockedUpcoming;
+        }
+      }
+
+      // 2) Firebase يشترط دخولًا حديثًا لحذف الحساب
+      final last = FirebaseAuth.instance.currentUser?.metadata.lastSignInTime;
+      debugPrint(
+        'deleteAccount: lastSignIn=$last now=${DateTime.now()}',
+      ); // تشخيص
+      if (!skipRecentCheck &&
+          (last == null || DateTime.now().difference(last).inMinutes >= 4)) {
+        debugPrint('deleteAccount -> needsRecentLogin (old sign-in)'); // تشخيص
+        return DeleteResult.needsRecentLogin;
+      }
+
+      // 3) إلغاء حجوزات المريض ورفض طلبات المقدم (تُحذف الأقفال معها)
+      for (final a in mine.items) {
+        if (!AppointmentRepository.canCancel(a)) continue;
+        final r = await AppointmentRepository.cancelBooking(a);
+        debugPrint('deleteAccount: cancel ${a.id} -> $r'); // تشخيص
+        switch (r) {
+          case CancelResult.ok:
+            break;
+          // مرّ وقت الإلغاء أثناء الحذف: المؤكد يمنع الحذف، والمعلّق انتهى فلا يهم
+          case CancelResult.notAllowed:
+            if (a.status == AppointmentStatus.confirmed) {
+              return DeleteResult.blockedSoonVisit;
+            }
+          case CancelResult.offline:
+            return DeleteResult.offline;
+          case CancelResult.failed:
+            return DeleteResult.failed;
+        }
+      }
+      for (final a in asProvider) {
+        if (a.status != ProviderApptStatus.pending) continue;
+        final r = await ProviderAppointmentRepository.declineAppointment(
+          a,
+          _deletedDeclineReason,
+        );
+        debugPrint('deleteAccount: decline ${a.id} -> $r'); // تشخيص
+        switch (r) {
+          case ProviderActionResult.offline:
+            return DeleteResult.offline;
+          case ProviderActionResult.failed:
+            return DeleteResult.failed;
+          // ok، أو انتهت مهلته / تغيّرت حالته: لم يعد معلّقًا فلا يهم
+          default:
+            break;
+        }
+      }
+
       debugPrint('deleteAccount: before clear'); // تشخيص
       await clear();
       debugPrint('deleteAccount: after clear'); // تشخيص
-      final batch = db.batch();
-      // العناوين (users/{uid}/addresses) لا تُحذف تلقائيًا مع مستند users
+
+      // 4) حذف البيانات: المراجع كلها ثم دفعات (حد الدفعة 500 كتابة)
+      final refs = <DocumentReference<Map<String, dynamic>>>[
+        for (final id in mine.ids)
+          db
+              .collection('bookings')
+              .doc(id)
+              .collection('private')
+              .doc('patient'),
+      ];
+      final userRef = db.collection('users').doc(uid);
+      final providerRef = db.collection('providers').doc(uid);
       debugPrint('deleteAccount: before addresses.get'); // تشخيص
-      final addresses = await db
-          .collection('users')
-          .doc(user.uid)
+      final addresses = await userRef
           .collection('addresses')
-          .get();
+          .get(const GetOptions(source: Source.server))
+          .timeout(_deleteTimeout);
       debugPrint(
         'deleteAccount: after addresses.get (${addresses.docs.length})',
       ); // تشخيص
-      for (final doc in addresses.docs) {
-        batch.delete(doc.reference);
+      final medical = await userRef
+          .collection('medicalRecord')
+          .get(const GetOptions(source: Source.server))
+          .timeout(_deleteTimeout);
+      // الإشعارات: المجموعة الفرعية لا تُحذف تلقائيًا مع مستند users
+      final notifications = await userRef
+          .collection('notifications')
+          .get(const GetOptions(source: Source.server))
+          .timeout(_deleteTimeout);
+      final providerPrivate = await providerRef
+          .collection('private')
+          .get(const GetOptions(source: Source.server))
+          .timeout(_deleteTimeout);
+      refs
+        ..addAll(addresses.docs.map((d) => d.reference))
+        ..addAll(medical.docs.map((d) => d.reference))
+        ..addAll(notifications.docs.map((d) => d.reference))
+        // المستند الفرعي لا يُحذف تلقائيًا مع الأب، فنحذفه قبله
+        ..addAll(providerPrivate.docs.map((d) => d.reference))
+        ..add(providerRef)
+        ..add(db.collection('joinRequests').doc(uid))
+        // users آخرًا: لو فشل ما قبله يبقى الحساب كما هو ويمكن الإعادة
+        ..add(userRef);
+
+      debugPrint(
+        'deleteAccount: before batch.commit (${refs.length})',
+      ); // تشخيص
+      const chunk = 400;
+      for (var i = 0; i < refs.length; i += chunk) {
+        final batch = db.batch();
+        for (final r in refs.skip(i).take(chunk)) {
+          batch.delete(r);
+        }
+        await batch.commit().timeout(_deleteTimeout);
       }
-      // السجل الطبي (users/{uid}/medicalRecord/main)
-      batch.delete(
-        db
-            .collection('users')
-            .doc(user.uid)
-            .collection('medicalRecord')
-            .doc('main'),
-      );
-      // بيانات مقدّم الرعاية: المستند الفرعي لا يُحذف تلقائيًا مع الأب،
-      // فنحذفه أولًا ثم الأب (ولا خطأ إذا لم يكونا موجودين، مثل حساب المريض)
-      final providerRef = db.collection('providers').doc(user.uid);
-      batch.delete(providerRef.collection('private').doc('info'));
-      batch.delete(providerRef);
-      batch.delete(db.collection('users').doc(user.uid));
-      batch.delete(db.collection('joinRequests').doc(user.uid));
-      debugPrint('deleteAccount: before batch.commit'); // تشخيص
-      await batch.commit();
       debugPrint('deleteAccount: after batch.commit'); // تشخيص
+
+      // 5) حساب Firebase Auth
       debugPrint('deleteAccount: before user.delete'); // تشخيص
-      await user.delete();
+      await user.delete().timeout(_deleteTimeout);
       debugPrint('deleteAccount: after user.delete'); // تشخيص
       debugPrint('deleteAccount -> ok'); // تشخيص
       return DeleteResult.ok;
@@ -229,9 +357,22 @@ class AuthRoleRepository {
             ? 'deleteAccount -> needsRecentLogin (auth error)'
             : 'deleteAccount -> failed (auth error)',
       ); // تشخيص
-      return e.code == 'requires-recent-login'
-          ? DeleteResult.needsRecentLogin
+      if (e.code == 'requires-recent-login') {
+        return DeleteResult.needsRecentLogin;
+      }
+      return e.code == 'network-request-failed'
+          ? DeleteResult.offline
           : DeleteResult.failed;
+    } on TimeoutException {
+      debugPrint('deleteAccount -> offline (timeout)'); // تشخيص
+      return DeleteResult.offline;
+    } on FirebaseException catch (e) {
+      debugPrint('deleteAccount error: ${e.code}');
+      if (e.code == 'permission-denied') return DeleteResult.notAllowed;
+      if (e.code == 'unavailable' || e.code == 'deadline-exceeded') {
+        return DeleteResult.offline;
+      }
+      return DeleteResult.failed;
     } catch (e) {
       debugPrint('deleteAccount error: $e');
       debugPrint('deleteAccount -> failed (error)'); // تشخيص
@@ -363,6 +504,10 @@ class AuthRoleRepository {
     final user = FirebaseAuth.instance.currentUser;
     // أي خطأ (مثل انقطاع الإنترنت) يُرمى للمستدعي ليعرض شاشة "لا يوجد اتصال"
     if (user != null) {
+      // 0) المشرف أولًا، قبل المقدم والمريض وقبل إنشاء أي حساب
+      //    (مستنده admins/{uid} يُضاف يدويًا من الـ Console)
+      if (await AdminRepository.check(user.uid)) return 'AdminHome';
+
       // 1) طلب الانضمام
       await _loadApplication(user.uid);
       final app = application.value;

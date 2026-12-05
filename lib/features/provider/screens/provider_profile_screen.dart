@@ -5,7 +5,9 @@ import 'package:my_first_app/core/routes/app_routes.dart';
 import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/features/auth/services/auth_role_repository.dart';
 import 'package:my_first_app/features/patient/widgets/patient_avatar.dart';
+import 'package:my_first_app/features/provider/services/provider_appointment_model.dart';
 import 'package:my_first_app/features/provider/services/provider_profile_repository.dart';
+import 'package:my_first_app/features/provider/services/provider_reviews_repository.dart';
 import 'package:my_first_app/features/provider/widgets/app_button.dart';
 import 'package:my_first_app/features/provider/widgets/provider_dialog.dart';
 
@@ -21,26 +23,9 @@ class ProviderMyProfileScreen extends StatelessWidget {
   // بيانات وهمية 🔥 لاحقاً: الصورة من ملف مقدّم الرعاية
   static const String? _photo = null;
 
-  // بيانات وهمية 🔥 لاحقاً: من Firebase (نفس أرقام شاشة التقييمات)
-  static const String _rating = '4.9';
-  static const int _ratingCount = 148;
-  static const int _patientsCount = 12;
-  static const int _visitsCount = 31;
-
-  static const List<_ReviewPreview> _reviews = [
-    _ReviewPreview(
-      'س',
-      'سارة م.',
-      'قبل يومين',
-      'كانت الممرضة لطيفة ومحترفة جداً مع والدتي بعد العملية. التزمت بالموعد وكانت مطمئنة ودقيقة.',
-    ),
-    _ReviewPreview(
-      'أ',
-      'أحمد ك.',
-      'قبل أسبوع',
-      'خدمة ممتازة، شرحت لي كل خطوة وكانت سريعة ومرتبة.',
-    ),
-  ];
+  // التقييمات من Firestore (نفس أرقام شاشة التقييمات)
+  /// عدد التقييمات الظاهرة هنا، والباقي في "عرض كل التقييمات"
+  static const int _previewReviews = 2;
 
   // ───────────────────────── مساعدات ─────────────────────────
   /// يفتح الشاشة إن كانت موجودة، وإلا يظهر حوار "قريباً"
@@ -115,14 +100,35 @@ class ProviderMyProfileScreen extends StatelessWidget {
           const SizedBox(height: 16),
           const Divider(height: 1, thickness: 1, color: _border),
           const SizedBox(height: 16),
-          Row(
-            children: [
-              _stat(_rating, '$_ratingCount تقييم', star: true),
-              _statDivider(),
-              _stat('$_patientsCount', 'مريض'),
-              _statDivider(),
-              _stat('$_visitsCount', 'زيارة مكتملة'),
-            ],
+          // التقييم من مستندي، والمرضى والزيارات من حجوزاتي (كلها مباشرة)
+          ListenableBuilder(
+            listenable: Listenable.merge([
+              ProviderReviewsRepository.summary,
+              ProviderAppointmentRepository.appointments,
+            ]),
+            builder: (context, _) {
+              final s = ProviderReviewsRepository.summary.value;
+              // بدون تقييمات: "جديد" بدل نجمة مضللة (مثل ما يراه المريض)
+              return Row(
+                children: [
+                  _stat(
+                    s.count > 0 ? s.average.toStringAsFixed(1) : 'جديد',
+                    s.count > 0 ? '${s.count} تقييم' : 'لا تقييمات',
+                    star: s.count > 0,
+                  ),
+                  _statDivider(),
+                  _stat(
+                    '${ProviderAppointmentRepository.patientsCount}',
+                    'مريض',
+                  ),
+                  _statDivider(),
+                  _stat(
+                    '${ProviderAppointmentRepository.completedVisits}',
+                    'زيارة مكتملة',
+                  ),
+                ],
+              );
+            },
           ),
         ],
       ),
@@ -243,7 +249,114 @@ class ProviderMyProfileScreen extends StatelessWidget {
   }
 
   // ───────────────────────── تقييمات المرضى ─────────────────────────
+  Widget _reviewCard(ProviderReview r) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.primary50,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  r.initial,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.primary800,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      r.name,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.neutralDarkActive,
+                      ),
+                    ),
+                    if (r.when.isNotEmpty)
+                      Text(
+                        r.when,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.neutralDark,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              Text(
+                r.rating.toDouble().toStringAsFixed(1),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.neutralDarkActive,
+                ),
+              ),
+              const SizedBox(width: 4),
+              const Icon(Icons.star_rounded, size: 16, color: AppColors.star),
+            ],
+          ),
+          // التعليق اختياري
+          if (r.comment.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              r.comment,
+              style: const TextStyle(
+                fontSize: 13,
+                height: 1.8,
+                color: AppColors.neutralDarkActive,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _reviewsSection(BuildContext context) {
+    // آخر تقييمين من Firestore، ويُعاد تحميلهما مع كل تقييم جديد أو معدّل
+    return ValueListenableBuilder<RatingSummary>(
+      valueListenable: ProviderReviewsRepository.summary,
+      builder: (context, summary, _) => _LatestReviews(
+        summary: summary,
+        builder: (context, reviews, failed) =>
+            _reviewsColumn(context, reviews, failed),
+      ),
+    );
+  }
+
+  /// reviews = null أثناء التحميل
+  Widget _reviewsColumn(
+    BuildContext context,
+    List<ProviderReview>? reviews,
+    bool failed,
+  ) {
+    final String? note = reviews == null
+        ? 'جارٍ تحميل التقييمات...'
+        : failed
+        ? 'تعذّر تحميل التقييمات. تأكد من الاتصال.'
+        : reviews.isEmpty
+        ? 'لا توجد تقييمات بعد. يقيّمك المريض بعد كل زيارة مكتملة.'
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -256,89 +369,29 @@ class ProviderMyProfileScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        for (final r in _reviews) ...[
+        if (note != null) ...[
           Container(
+            width: double.infinity,
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: AppColors.white,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: _border),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: AppColors.primary50,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        r.initial,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.primary800,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            r.name,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.neutralDarkActive,
-                            ),
-                          ),
-                          Text(
-                            r.time,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.neutralDark,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const Text(
-                      '5.0',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.neutralDarkActive,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    const Icon(
-                      Icons.star_rounded,
-                      size: 16,
-                      color: AppColors.star,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  r.text,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    height: 1.8,
-                    color: AppColors.neutralDarkActive,
-                  ),
-                ),
-              ],
+            child: Text(
+              note,
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppColors.neutralDark,
+              ),
             ),
           ),
           const SizedBox(height: 8),
-        ],
+        ] else
+          for (final r in reviews!) ...[
+            _reviewCard(r),
+            const SizedBox(height: 8),
+          ],
         AppButton(
           height: 44,
           fontSize: 13,
@@ -521,10 +574,61 @@ class ProviderMyProfileScreen extends StatelessWidget {
   }
 }
 
-class _ReviewPreview {
-  final String initial;
-  final String name;
-  final String time;
-  final String text;
-  const _ReviewPreview(this.initial, this.name, this.time, this.text);
+/// آخر التقييمات من Firestore: يحمّلها مرة، ويعيد التحميل عند تغيّر الملخص
+class _LatestReviews extends StatefulWidget {
+  final RatingSummary summary;
+  final Widget Function(
+    BuildContext context,
+    List<ProviderReview>? reviews,
+    bool failed,
+  )
+  builder;
+
+  const _LatestReviews({required this.summary, required this.builder});
+
+  @override
+  State<_LatestReviews> createState() => _LatestReviewsState();
+}
+
+class _LatestReviewsState extends State<_LatestReviews> {
+  List<ProviderReview>? _reviews; // null = قيد التحميل
+  bool _failed = false;
+  int _seq = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _LatestReviews old) {
+    super.didUpdateWidget(old);
+    if (old.summary != widget.summary) _load();
+  }
+
+  Future<void> _load() async {
+    final seq = ++_seq;
+    try {
+      final page = await ProviderReviewsRepository.loadPage(
+        limit: ProviderMyProfileScreen._previewReviews,
+      );
+      if (!mounted || seq != _seq) return;
+      setState(() {
+        _reviews = page.items;
+        _failed = false;
+      });
+    } catch (e) {
+      debugPrint('latest reviews error: $e');
+      if (!mounted || seq != _seq) return;
+      setState(() {
+        _reviews = const [];
+        _failed = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(context, _reviews, _failed);
 }

@@ -31,7 +31,7 @@ class _ProviderAppointmentsScreenState
   // الأقسام المفتوحة بالكامل ("عرض الكل")، لكل قسم حالته
   final Set<String> _expanded = {};
 
-  // البيانات من المخزن المشترك 🔥 لاحقاً: من Firebase
+  // البيانات من المخزن المشترك (استماع مباشر لـ Firestore)
   List<ProviderAppointment> get _all =>
       ProviderAppointmentRepository.appointments.value;
 
@@ -56,7 +56,8 @@ class _ProviderAppointmentsScreenState
         (a) =>
             a.status == ProviderApptStatus.declined ||
             a.status == ProviderApptStatus.canceledByPatient ||
-            a.status == ProviderApptStatus.expired,
+            a.status == ProviderApptStatus.expired ||
+            a.status == ProviderApptStatus.canceledByProvider,
       )
       .toList();
 
@@ -129,25 +130,48 @@ class _ProviderAppointmentsScreenState
     );
   }
 
-  Future<void> _refresh() async {
-    // 🔥 لاحقاً: جلب المواعيد من Firebase
-    await Future.delayed(const Duration(milliseconds: 600));
+
+  // الطلب الذي يُنفَّذ قبوله أو رفضه الآن (لمنع الضغط المزدوج)
+  String? _busyId;
+
+  /// رسالة الخطأ بعد القبول/الرفض، وترجع true عند النجاح
+  Future<bool> _handleResult(ProviderActionResult result) async {
+    final error = ProviderAppointmentRepository.errorMessage(result);
+    if (error == null) return true;
+    if (!mounted) return false;
+    await showProviderDialog(
+      context,
+      title: error.$1,
+      message: error.$2,
+      confirmText: 'حسناً',
+    );
+    return false;
   }
 
   Future<void> _accept(ProviderAppointment a) async {
-    ProviderAppointmentRepository.accept(a.id);
+    if (_busyId != null) return;
+    setState(() => _busyId = a.id);
+    final result = await ProviderAppointmentRepository.accept(a.id);
+    if (!mounted) return;
+    setState(() => _busyId = null);
+    if (!await _handleResult(result) || !mounted) return;
     await showProviderDialog(
       context,
       title: 'تم قبول الطلب',
-      message: 'ستجد الموعد ضمن المواعيد القادمة.',
+      message: 'سيظهر الموعد ضمن المواعيد القادمة.',
       confirmText: 'حسناً',
     );
   }
 
   Future<void> _decline(ProviderAppointment a) async {
+    if (_busyId != null) return;
     final reason = await showProviderDeclineSheet(context);
-    if (reason == null) return;
-    ProviderAppointmentRepository.decline(a.id, reason);
+    if (reason == null || !mounted) return;
+    setState(() => _busyId = a.id);
+    final result = await ProviderAppointmentRepository.decline(a.id, reason);
+    if (!mounted) return;
+    setState(() => _busyId = null);
+    await _handleResult(result);
   }
 
   void _showDetails(ProviderAppointment a) {
@@ -313,7 +337,13 @@ class _ProviderAppointmentsScreenState
     );
   }
 
+  /// حالة فارغة للتبويب. أثناء البحث: رسالة "لا نتائج" بدل رسالة التبويب
   Widget _emptyCard(IconData icon, String title, String message) {
+    if (_searching) {
+      icon = Icons.search_off_rounded;
+      title = 'لا توجد نتائج';
+      message = 'لا يوجد مريض بهذا الاسم في هذا التبويب';
+    }
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 32),
@@ -379,9 +409,16 @@ class _ProviderAppointmentsScreenState
           chip: providerExpiryChip(a.expires),
           appointment: a,
           onTap: () => _showDetails(a),
-          footer: ProviderRequestActions(
-            onAccept: () => _accept(a),
-            onDecline: () => _decline(a),
+          // أثناء التنفيذ: الأزرار معطّلة
+          footer: IgnorePointer(
+            ignoring: _busyId != null,
+            child: Opacity(
+              opacity: _busyId == a.id ? 0.5 : 1,
+              child: ProviderRequestActions(
+                onAccept: () => _accept(a),
+                onDecline: () => _decline(a),
+              ),
+            ),
           ),
         ),
         // مسافة أكبر عشان مهلة البطاقة الجاية تبين تابعة إلها
@@ -398,7 +435,7 @@ class _ProviderAppointmentsScreenState
         _emptyCard(
           Icons.event_outlined,
           'لا مواعيد قادمة',
-          'المواعيد التي تقبلها ستظهر هنا',
+          'المواعيد المقبولة ستظهر هنا',
         ),
       ];
     }
@@ -423,7 +460,8 @@ class _ProviderAppointmentsScreenState
             highlighted: true,
             chip: providerChip('مؤكد', AppColors.primary800, AppColors.white),
             onTap: () => _showDetails(a),
-            footer: ProviderPhoneBox(phone: a.phone),
+            // الرقم يظهر فقط إذا قُرئت بيانات المريض
+            footer: a.phone.isEmpty ? null : ProviderPhoneBox(phone: a.phone),
           ),
           const SizedBox(height: 8),
         ],
@@ -451,7 +489,7 @@ class _ProviderAppointmentsScreenState
         _emptyCard(
           Icons.task_alt_outlined,
           'لا زيارات مكتملة',
-          'الزيارات التي تنهيها ستظهر هنا',
+          'الزيارات المنتهية ستظهر هنا',
         ),
       ];
     }
@@ -508,7 +546,12 @@ class _ProviderAppointmentsScreenState
         AppColors.neutralDarkActive,
       ),
       ProviderApptStatus.expired => providerChip(
-        'انتهت المهلة',
+        'منتهي',
+        AppColors.neutralLight,
+        AppColors.neutralDarkActive,
+      ),
+      ProviderApptStatus.canceledByProvider => providerChip(
+        'أُلغي من جهتك',
         AppColors.neutralLight,
         AppColors.neutralDarkActive,
       ),
@@ -518,6 +561,21 @@ class _ProviderAppointmentsScreenState
         AppColors.neutralDarkActive,
       ),
     };
+  }
+
+  /// سطر أسفل بطاقة الملغاة: سبب الرفض أو الإلغاء، أو انتهاء المهلة
+  String? _canceledNote(ProviderAppointment a) {
+    switch (a.status) {
+      case ProviderApptStatus.declined:
+        return a.declineReason.isEmpty ? null : 'السبب: ${a.declineReason}';
+      case ProviderApptStatus.canceledByProvider:
+        final r = a.cancelReason?.trim() ?? '';
+        return r.isEmpty ? null : 'السبب: $r';
+      case ProviderApptStatus.expired:
+        return 'انتهت مهلة هذا الطلب';
+      default:
+        return null;
+    }
   }
 
   /// footer البلاغ: السبب + زر الدعم
@@ -590,13 +648,12 @@ class _ProviderAppointmentsScreenState
           ProviderAppointmentCard(
             appointment: a,
             chip: _cancelChip(a.status),
-            footer:
-                a.status == ProviderApptStatus.declined &&
-                    a.declineReason.isNotEmpty
-                ? SizedBox(
+            footer: _canceledNote(a) == null
+                ? null
+                : SizedBox(
                     width: double.infinity,
                     child: Text(
-                      'السبب: ${a.declineReason}',
+                      _canceledNote(a)!,
                       textAlign: TextAlign.start,
                       style: const TextStyle(
                         fontSize: 12,
@@ -604,8 +661,7 @@ class _ProviderAppointmentsScreenState
                         color: AppColors.neutralDark,
                       ),
                     ),
-                  )
-                : null,
+                  ),
           ),
           const SizedBox(height: 8),
         ],
@@ -655,17 +711,13 @@ class _ProviderAppointmentsScreenState
                     const SizedBox(height: 16),
                     _tabBar(),
                     const SizedBox(height: 16),
+                    // البيانات تصل مباشرة من Firestore، فلا حاجة للسحب للتحديث
                     Expanded(
-                      child: RefreshIndicator(
-                        color: AppColors.primary600,
-                        onRefresh: _refresh,
-                        child: ListView(
-                          padding: const EdgeInsets.only(bottom: 16),
-                          keyboardDismissBehavior:
-                              ScrollViewKeyboardDismissBehavior.onDrag,
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          children: _content(),
-                        ),
+                      child: ListView(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        children: _content(),
                       ),
                     ),
                   ],

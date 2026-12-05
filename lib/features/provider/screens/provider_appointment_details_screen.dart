@@ -13,25 +13,6 @@ class ProviderAppointmentDetailsScreen extends StatelessWidget {
 
   static const Color _border = AppColors.border;
 
-  // ───────────────────────── الأفعال ─────────────────────────
-  Future<void> _accept(BuildContext context, ProviderAppointment a) async {
-    ProviderAppointmentRepository.accept(a.id);
-    await showProviderDialog(
-      context,
-      title: 'تم قبول الطلب',
-      message:
-          'سيظهر الموعد ضمن المواعيد القادمة، ويظهر لك رقم المريض للتواصل.',
-      confirmText: 'حسناً',
-    );
-  }
-
-  Future<void> _decline(BuildContext context, ProviderAppointment a) async {
-    final reason = await showProviderDeclineSheet(context);
-    if (reason == null) return;
-    ProviderAppointmentRepository.decline(a.id, reason);
-    if (context.mounted) Navigator.pop(context);
-  }
-
   // ───────────────────────── مكونات ─────────────────────────
   Widget _header(BuildContext context) {
     return SizedBox(
@@ -112,11 +93,25 @@ class ProviderAppointmentDetailsScreen extends StatelessWidget {
         );
       case ProviderApptStatus.expired:
         return _chip(
-          'انتهت المهلة',
+          'منتهي',
+          AppColors.neutralLight,
+          AppColors.neutralDarkActive,
+        );
+      case ProviderApptStatus.canceledByProvider:
+        return _chip(
+          'أُلغي من جهتك',
           AppColors.neutralLight,
           AppColors.neutralDarkActive,
         );
     }
+  }
+
+  /// "ذكر · 41 سنة"، ونتجاهل الجزء غير المعروف
+  String _genderAge(ProviderAppointment a) {
+    return [
+      if (a.gender.isNotEmpty) a.gender,
+      if (a.age > 0) '${a.age} سنة',
+    ].join(' · ');
   }
 
   Widget _patientCard(ProviderAppointment a) {
@@ -164,13 +159,14 @@ class ProviderAppointmentDetailsScreen extends StatelessWidget {
                     color: AppColors.neutralDarkActive,
                   ),
                 ),
-                Text(
-                  '${a.gender} · ${a.age} سنة',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.neutralDark,
+                if (_genderAge(a).isNotEmpty)
+                  Text(
+                    _genderAge(a),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.neutralDark,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -290,15 +286,20 @@ class ProviderAppointmentDetailsScreen extends StatelessWidget {
     final rows = <Widget>[
       _infoRow(Icons.medical_services_outlined, 'الخدمة', a.service),
       _infoRow(Icons.event_outlined, 'الموعد', '${a.date}، ${a.time}'),
-      _infoRow(
-        Icons.location_on_outlined,
-        'العنوان',
-        '${a.place} · ${a.address}',
-      ),
+      // العنوان يظهر فقط إذا قُرئت بيانات المريض
+      if (a.place.isNotEmpty || a.address.isNotEmpty)
+        _infoRow(
+          Icons.location_on_outlined,
+          'العنوان',
+          [a.place, a.address].where((s) => s.isNotEmpty).join(' · '),
+        ),
       if (a.notes.isNotEmpty)
         _infoRow(Icons.notes_rounded, 'ملاحظات المريض', a.notes),
       if (a.status == ProviderApptStatus.declined && a.declineReason.isNotEmpty)
         _infoRow(Icons.block_outlined, 'سبب الرفض', a.declineReason),
+      if (a.status == ProviderApptStatus.canceledByProvider &&
+          (a.cancelReason?.trim() ?? '').isNotEmpty)
+        _infoRow(Icons.block_outlined, 'سبب الإلغاء', a.cancelReason!.trim()),
     ];
     rows.add(
       _infoRow(
@@ -342,6 +343,27 @@ class ProviderAppointmentDetailsScreen extends StatelessWidget {
   }
 
   Widget _medicalRecord(PatientMedicalInfo m) {
+    if (m.isEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _title('السجل الطبي'),
+          _card([
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: SizedBox(
+                width: double.infinity,
+                child: Text(
+                  'لم يُسجَّل سجل طبي',
+                  style: TextStyle(fontSize: 13, color: AppColors.neutralDark),
+                ),
+              ),
+            ),
+          ]),
+        ],
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -356,11 +378,11 @@ class ProviderAppointmentDetailsScreen extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _stat('فصيلة الدم', m.bloodType),
+                  _stat('فصيلة الدم', m.bloodType.isEmpty ? '—' : m.bloodType),
                   const VerticalDivider(width: 1, thickness: 1, color: _border),
-                  _stat('الطول', '${m.heightCm} سم'),
+                  _stat('الطول', m.heightCm > 0 ? '${m.heightCm} سم' : '—'),
                   const VerticalDivider(width: 1, thickness: 1, color: _border),
-                  _stat('الوزن', '${m.weightKg} كغ'),
+                  _stat('الوزن', m.weightKg > 0 ? '${m.weightKg} كغ' : '—'),
                 ],
               ),
             ),
@@ -415,14 +437,15 @@ class ProviderAppointmentDetailsScreen extends StatelessWidget {
                 ],
               ),
             ),
-          // هـ. جهة اتصال للطوارئ (آخر صف)
-          _infoRow(
-            Icons.person_outline_rounded,
-            'جهة اتصال للطوارئ · ${m.emergencyName}',
-            m.emergencyPhone,
-            last: true,
-            ltr: true,
-          ),
+          // هـ. جهة اتصال للطوارئ (آخر صف، إن وُجدت)
+          if (m.emergencyName.isNotEmpty || m.emergencyPhone.isNotEmpty)
+            _infoRow(
+              Icons.person_outline_rounded,
+              'جهة اتصال للطوارئ · ${m.emergencyName}',
+              m.emergencyPhone,
+              last: true,
+              ltr: true,
+            ),
         ]),
       ],
     );
@@ -500,30 +523,21 @@ class ProviderAppointmentDetailsScreen extends StatelessWidget {
 
     switch (a.status) {
       case ProviderApptStatus.pending:
-        child = Row(
-          children: [
-            Expanded(
-              child: AppButton(
-                text: 'قبول',
-                onPressed: () => _accept(context, a),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: AppButton(
-                text: 'رفض',
-                backgroundColor: AppColors.white,
-                foregroundColor: AppColors.neutralDarkActive,
-                borderColor: AppColors.border,
-                onPressed: () => _decline(context, a),
-              ),
-            ),
-          ],
-        );
+        child = _PendingActions(appointment: a);
+        break;
+      case ProviderApptStatus.expired:
+        child = _statusLine('انتهت مهلة هذا الطلب');
         break;
       case ProviderApptStatus.confirmed:
-        // يتفعّل بعد انتهاء وقت الموعد فقط
-        child = _FinishVisitButton(appointment: a);
+        // زر الإنهاء يتفعّل بعد انتهاء الموعد، والإلغاء متاح قبل بدايته فقط
+        child = Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _FinishVisitButton(appointment: a),
+            const SizedBox(height: 8),
+            _ProviderCancelAction(appointment: a),
+          ],
+        );
         break;
       case ProviderApptStatus.awaitingPatientConfirmation:
         child = Column(
@@ -575,14 +589,8 @@ class ProviderAppointmentDetailsScreen extends StatelessWidget {
             );
           }
 
-          // الرقم يظهر بعد القبول فقط
-          const afterAccept = {
-            ProviderApptStatus.confirmed,
-            ProviderApptStatus.awaitingPatientConfirmation,
-            ProviderApptStatus.completed,
-            ProviderApptStatus.disputed,
-          };
-          final showPhone = afterAccept.contains(a.status);
+          // الرقم يظهر في كل الحالات التي تُقرأ فيها بيانات المريض
+          final showPhone = a.phone.isNotEmpty;
 
           return Scaffold(
             backgroundColor: AppColors.background,
@@ -610,8 +618,11 @@ class ProviderAppointmentDetailsScreen extends StatelessWidget {
                         const SizedBox(height: 24),
                         _title('معلومات الزيارة'),
                         _visitInfo(a),
-                        const SizedBox(height: 24),
-                        _medicalRecord(a.medical),
+                        // السجل يظهر فقط إذا قُرئت بيانات المريض
+                        if (a.medical != null) ...[
+                          const SizedBox(height: 24),
+                          _medicalRecord(a.medical!),
+                        ],
                       ],
                     ),
                   ),
@@ -621,6 +632,99 @@ class ProviderAppointmentDetailsScreen extends StatelessWidget {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+// ───────────────────────── قبول / رفض ─────────────────────────
+/// زرّا الطلب المعلّق، ويتعطّلان أثناء التنفيذ لمنع الضغط المزدوج
+class _PendingActions extends StatefulWidget {
+  final ProviderAppointment appointment;
+
+  const _PendingActions({required this.appointment});
+
+  @override
+  State<_PendingActions> createState() => _PendingActionsState();
+}
+
+class _PendingActionsState extends State<_PendingActions> {
+  bool _busy = false;
+
+  // بعد النجاح قد تتغيّر الحالة فيختفي هذا الزر قبل ظهور الرسالة،
+  // لذلك الرسائل والرجوع عبر Navigator الشاشة (يبقى موجودًا)
+  /// رسالة الخطأ بعد القبول/الرفض، وترجع true عند النجاح
+  Future<bool> _handleResult(
+    NavigatorState nav,
+    ProviderActionResult result,
+  ) async {
+    final error = ProviderAppointmentRepository.errorMessage(result);
+    if (error == null) return true;
+    if (!nav.mounted) return false;
+    await showProviderDialog(
+      nav.context,
+      title: error.$1,
+      message: error.$2,
+      confirmText: 'حسناً',
+    );
+    return false;
+  }
+
+  Future<void> _accept() async {
+    if (_busy) return;
+    final nav = Navigator.of(context);
+    setState(() => _busy = true);
+    final result = await ProviderAppointmentRepository.accept(
+      widget.appointment.id,
+    );
+    if (mounted) setState(() => _busy = false);
+    if (!await _handleResult(nav, result) || !nav.mounted) return;
+    await showProviderDialog(
+      nav.context,
+      title: 'تم قبول الطلب',
+      message: 'سيظهر الموعد ضمن المواعيد القادمة.',
+      confirmText: 'حسناً',
+    );
+  }
+
+  Future<void> _decline() async {
+    if (_busy) return;
+    final nav = Navigator.of(context);
+    final reason = await showProviderDeclineSheet(context);
+    if (reason == null || !mounted) return;
+    setState(() => _busy = true);
+    final result = await ProviderAppointmentRepository.decline(
+      widget.appointment.id,
+      reason,
+    );
+    if (mounted) setState(() => _busy = false);
+    if (!await _handleResult(nav, result) || !nav.mounted) return;
+    nav.pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      ignoring: _busy,
+      child: Opacity(
+        opacity: _busy ? 0.5 : 1,
+        child: Row(
+          children: [
+            Expanded(
+              child: AppButton(text: 'قبول', onPressed: _accept),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: AppButton(
+                text: 'رفض',
+                backgroundColor: AppColors.white,
+                foregroundColor: AppColors.neutralDarkActive,
+                borderColor: AppColors.border,
+                onPressed: _decline,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -697,6 +801,312 @@ class _FinishVisitButtonState extends State<_FinishVisitButton> {
   }
 }
 
+// ───────────────────────── إلغاء الحجز المؤكد ─────────────────────────
+/// زر "إلغاء الحجز" قبل بداية الموعد، وبعدها نص توضيحي.
+/// يتحدّث وحده كل دقيقة، ويتعطّل أثناء التنفيذ
+class _ProviderCancelAction extends StatefulWidget {
+  final ProviderAppointment appointment;
+
+  const _ProviderCancelAction({required this.appointment});
+
+  @override
+  State<_ProviderCancelAction> createState() => _ProviderCancelActionState();
+}
+
+class _ProviderCancelActionState extends State<_ProviderCancelAction> {
+  Timer? _timer;
+  bool _busy = false;
+
+  bool get _allowed =>
+      ProviderAppointmentRepository.canCancel(widget.appointment);
+
+  @override
+  void initState() {
+    super.initState();
+    if (_allowed) {
+      _timer = Timer.periodic(const Duration(minutes: 1), (_) {
+        if (!mounted) return;
+        setState(() {});
+        if (!_allowed) _timer?.cancel();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _cancel() async {
+    if (_busy) return;
+    // بعد النجاح تتغيّر الحالة فيختفي هذا الزر، لذلك الرسائل عبر Navigator الشاشة
+    final nav = Navigator.of(context);
+
+    final reason = await showProviderCancelSheet(context);
+    if (reason == null || !nav.mounted) return;
+
+    final confirmed = await showProviderDialog(
+      nav.context,
+      title: 'تأكيد إلغاء الحجز',
+      message: 'سيُلغى الحجز ويصل السبب إلى المريض.',
+      confirmText: 'نعم، إلغاء الحجز',
+      cancelText: 'إلغاء',
+      danger: true,
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _busy = true);
+    final result = await ProviderAppointmentRepository.cancelByProvider(
+      widget.appointment.id,
+      reason,
+    );
+    if (mounted) setState(() => _busy = false);
+    if (!nav.mounted) return;
+
+    final error = ProviderAppointmentRepository.errorMessage(result);
+    await showProviderDialog(
+      nav.context,
+      title: error?.$1 ?? 'تم إلغاء الحجز',
+      message: error?.$2 ?? 'نُقل الحجز إلى قائمة الملغاة.',
+      confirmText: 'حسناً',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_allowed) {
+      return const Text(
+        'بعد بدء الموعد لا يمكن إلغاؤه من التطبيق.',
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 12, color: AppColors.neutralDark),
+      );
+    }
+    return IgnorePointer(
+      ignoring: _busy,
+      child: Opacity(
+        opacity: _busy ? 0.5 : 1,
+        child: AppButton(
+          text: _busy ? 'جارٍ الإلغاء...' : 'إلغاء الحجز',
+          backgroundColor: AppColors.white,
+          foregroundColor: AppColors.error700,
+          borderColor: AppColors.error100,
+          onPressed: _cancel,
+        ),
+      ),
+    );
+  }
+}
+
+/// خيار سبب (دائرة اختيار + نص)، مشترك بين نافذتي الرفض والإلغاء
+Widget _reasonOption({
+  required String label,
+  required bool selected,
+  required VoidCallback onTap,
+}) {
+  final color = selected ? AppColors.primary600 : AppColors.border;
+
+  return GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onTap: onTap,
+    child: Container(
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        color: selected ? AppColors.primary50 : AppColors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 20,
+            height: 20,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: color, width: 2),
+            ),
+            child: selected
+                ? Container(
+                    width: 10,
+                    height: 10,
+                    decoration: const BoxDecoration(
+                      color: AppColors.primary600,
+                      shape: BoxShape.circle,
+                    ),
+                  )
+                : null,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppColors.neutralDarkActive,
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// حقل نص بإطار النوافذ
+InputDecoration _sheetInputDecoration(String hint) {
+  OutlineInputBorder border(Color c) => OutlineInputBorder(
+    borderRadius: BorderRadius.circular(16),
+    borderSide: BorderSide(color: c),
+  );
+  return InputDecoration(
+    hintText: hint,
+    hintStyle: const TextStyle(fontSize: 13, color: AppColors.neutralDark),
+    filled: true,
+    fillColor: AppColors.white,
+    border: border(AppColors.border),
+    enabledBorder: border(AppColors.border),
+    focusedBorder: border(AppColors.primary600),
+  );
+}
+
+// ───────────────────────── نافذة سبب الإلغاء ─────────────────────────
+/// السبب إلزامي، و"سبب آخر" يحتاج نصًا (حتى 100 حرف)
+class _CancelSheet extends StatefulWidget {
+  const _CancelSheet();
+
+  @override
+  State<_CancelSheet> createState() => _CancelSheetState();
+}
+
+class _CancelSheetState extends State<_CancelSheet> {
+  static const List<String> _reasons = [
+    'طارئ',
+    'ظرف صحي',
+    'ظرف في الطريق',
+    'سبب آخر',
+  ];
+  static const int _maxLength = 100;
+
+  final _otherCtrl = TextEditingController();
+  int? _selected;
+
+  @override
+  void dispose() {
+    _otherCtrl.dispose();
+    super.dispose();
+  }
+
+  bool get _isOther => _selected == _reasons.length - 1;
+
+  /// الخيار المختار، أو النص المكتوب لـ"سبب آخر" (فارغ = غير صالح)
+  String get _result {
+    if (_selected == null) return '';
+    return _isOther ? _otherCtrl.text.trim() : _reasons[_selected!];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final inset = MediaQuery.viewInsetsOf(context).bottom;
+    final valid = _result.isNotEmpty;
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16, 32, 16, 16 + inset),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'سبب إلغاء الحجز',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.neutralDarkActive,
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'يُرجى اختيار السبب، وسيصل إلى المريض مع إشعار الإلغاء.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.6,
+                  color: AppColors.neutralDark,
+                ),
+              ),
+              const SizedBox(height: 16),
+              for (var i = 0; i < _reasons.length; i++) ...[
+                _reasonOption(
+                  label: _reasons[i],
+                  selected: _selected == i,
+                  onTap: () => setState(() => _selected = i),
+                ),
+                const SizedBox(height: 8),
+              ],
+              if (_isOther) ...[
+                TextField(
+                  controller: _otherCtrl,
+                  maxLines: 2,
+                  maxLength: _maxLength,
+                  onChanged: (_) => setState(() {}),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.neutralDarkActive,
+                  ),
+                  decoration: _sheetInputDecoration('يُرجى كتابة السبب'),
+                ),
+                const SizedBox(height: 8),
+              ],
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: AppButton(
+                      text: 'متابعة',
+                      backgroundColor: AppColors.error700,
+                      onPressed: valid
+                          ? () => Navigator.pop(context, _result)
+                          : null,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: AppButton(
+                      text: 'إلغاء',
+                      backgroundColor: AppColors.white,
+                      foregroundColor: AppColors.neutralDarkActive,
+                      borderColor: AppColors.border,
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// تفتح نافذة سبب الإلغاء وتعيد السبب (أو null عند التراجع)
+Future<String?> showProviderCancelSheet(BuildContext context) {
+  return showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AppColors.white,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+    ),
+    builder: (_) => const _CancelSheet(),
+  );
+}
+
 // ───────────────────────── نافذة سبب الرفض ─────────────────────────
 class _DeclineSheet extends StatefulWidget {
   const _DeclineSheet();
@@ -731,58 +1141,11 @@ class _DeclineSheetState extends State<_DeclineSheet> {
     return _reasons[_selected!];
   }
 
-  Widget _option(int i) {
-    final on = _selected == i;
-    final color = on ? AppColors.primary600 : AppColors.border;
-
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => setState(() => _selected = i),
-      child: Container(
-        height: 48,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        decoration: BoxDecoration(
-          color: on ? AppColors.primary50 : AppColors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: color),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 20,
-              height: 20,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: color, width: 2),
-              ),
-              child: on
-                  ? Container(
-                      width: 10,
-                      height: 10,
-                      decoration: const BoxDecoration(
-                        color: AppColors.primary600,
-                        shape: BoxShape.circle,
-                      ),
-                    )
-                  : null,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                _reasons[i],
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.neutralDarkActive,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _option(int i) => _reasonOption(
+    label: _reasons[i],
+    selected: _selected == i,
+    onTap: () => setState(() => _selected = i),
+  );
 
   @override
   Widget build(BuildContext context) {

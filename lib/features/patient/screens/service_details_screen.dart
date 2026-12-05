@@ -2,7 +2,10 @@
 import 'package:flutter/material.dart';
 import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/features/patient/screens/provider_profile_screen.dart';
+import 'package:my_first_app/features/patient/services/patient_repository.dart';
+import 'package:my_first_app/features/patient/services/providers_repository.dart';
 import 'package:my_first_app/features/patient/services/service_models.dart';
+import 'package:my_first_app/features/patient/widgets/app_button.dart';
 
 class ServiceDetailsArgs {
   final ServiceItem service;
@@ -33,6 +36,55 @@ class _ServiceDetailsScreenState extends State<ServiceDetailsScreen> {
     (label: 'متاح الآن', icon: null),
   ];
   int _selectedFilter = 0;
+
+  // مقدمو الرعاية من Firestore
+  List<CareProvider> _providers = const [];
+  bool _started = false;
+  bool _loading = true;
+  bool _failed = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    _loadProviders();
+  }
+
+  /// يجلب مقدمي هذه الخدمة، مفلترين بمحافظة العنوان الافتراضي إن وُجد
+  Future<void> _loadProviders() async {
+    final args =
+        ModalRoute.of(context)!.settings.arguments as ServiceDetailsArgs;
+    final patient = PatientRepository.current.value;
+    final areaId = patient.hasAddress ? patient.address.areaId : '';
+
+    try {
+      final list = await ProvidersRepository.forService(
+        args.service.title,
+        areaId: areaId,
+      );
+      if (!mounted) return;
+      setState(() {
+        _providers = list;
+        _loading = false;
+      });
+    } catch (e) {
+      debugPrint('forService error: $e');
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _failed = true;
+      });
+    }
+  }
+
+  void _retry() {
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    _loadProviders();
+  }
 
   // ───────────────────────── بطاقة الخدمة (الداكنة) ─────────────────────────
   Widget _serviceCard(ServiceDetailsArgs args) {
@@ -83,32 +135,7 @@ class _ServiceDetailsScreenState extends State<ServiceDetailsScreen> {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 12, color: AppColors.white),
           ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              ...List.generate(5, (i) {
-                final filled = i < item.rating.round();
-                return Icon(
-                  filled ? Icons.star_rounded : Icons.star_outline_rounded,
-                  size: 18,
-                  color: _star,
-                );
-              }),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  '${item.rating}  (${item.reviewsCount} مستخدم)',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.white,
-                  ),
-                ),
-              ),
-            ],
-          ),
+          // 🔥 لاحقاً: تقييم الخدمة الحقيقي (مخفي لحد ما ينحسب من التقييمات)
           const SizedBox(height: 16),
           Text(
             item.longDescription.isNotEmpty
@@ -324,10 +351,13 @@ class _ServiceDetailsScreenState extends State<ServiceDetailsScreen> {
                 ),
                 Row(
                   children: [
-                    const Icon(Icons.star_rounded, size: 14, color: _star),
-                    const SizedBox(width: 4),
+                    // مقدم بلا تقييمات: "جديد" بدل نجمة مضللة
+                    if (p.reviewsCount > 0) ...[
+                      const Icon(Icons.star_rounded, size: 14, color: _star),
+                      const SizedBox(width: 4),
+                    ],
                     Text(
-                      '${p.rating}',
+                      p.reviewsCount > 0 ? '${p.rating}' : 'جديد',
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
@@ -403,7 +433,7 @@ class _ServiceDetailsScreenState extends State<ServiceDetailsScreen> {
 
     // "الكل" (0): بنفس ترتيب الداتا. "الأعلى تقييماً" (1) يرتّب فعلياً.
     // "الأقرب" و"متاح الآن" شكليان حالياً لأن CareProvider ما فيه حقل مسافة أو توفر.
-    final providers = [...item.providers];
+    final providers = [..._providers];
     if (_selectedFilter == 1) {
       providers.sort((a, b) {
         final byRating = b.rating.compareTo(a.rating);
@@ -463,12 +493,40 @@ class _ServiceDetailsScreenState extends State<ServiceDetailsScreen> {
               const SizedBox(height: 16),
               _filterChips(),
               const SizedBox(height: 16),
-              if (providers.isEmpty)
+              if (_loading)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 32),
+                  child: Center(
+                    child: CircularProgressIndicator(
+                      color: AppColors.primary600,
+                    ),
+                  ),
+                )
+              else if (_failed)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 32),
+                  child: Column(
+                    children: [
+                      const Text(
+                        'تعذّر التحميل، حاول مرة أخرى',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: AppColors.neutralDark,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      AppButton(text: 'إعادة المحاولة', onPressed: _retry),
+                    ],
+                  ),
+                )
+              else if (providers.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 32),
                   child: Center(
                     child: Text(
-                      'لا يوجد مقدمو رعاية متاحون حالياً.',
+                      'لا يوجد مقدمون متاحون لهذه الخدمة حالياً',
+                      textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 13,
                         color: AppColors.neutralDark,

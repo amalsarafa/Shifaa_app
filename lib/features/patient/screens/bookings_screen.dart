@@ -5,8 +5,11 @@ import 'package:my_first_app/core/screens/visit_report_view_screen.dart';
 import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/core/widgets/success_check.dart';
 import 'package:my_first_app/features/patient/screens/provider_profile_screen.dart';
+import 'package:my_first_app/features/patient/screens/service_details_screen.dart';
 import 'package:my_first_app/features/patient/services/appointment_model.dart';
 import 'package:my_first_app/features/patient/services/appointment_repository.dart';
+import 'package:my_first_app/features/patient/services/service_models.dart';
+import 'package:my_first_app/features/patient/services/services_data.dart';
 import 'package:my_first_app/features/patient/widgets/app_button.dart';
 import 'package:my_first_app/features/patient/widgets/appointment_card.dart';
 import 'package:my_first_app/features/patient/widgets/cancel_booking_dialog.dart';
@@ -19,6 +22,9 @@ class BookingsScreen extends StatefulWidget {
   final ValueChanged<int>? onGoToTab;
 
   const BookingsScreen({super.key, this.onGoToTab});
+
+  /// حجز مطلوب فتحه (من الإشعارات): الشاشة تنتقل لتبويبه ثم تصفّره
+  static final ValueNotifier<String?> focusBooking = ValueNotifier(null);
 
   @override
   State<BookingsScreen> createState() => _BookingsScreenState();
@@ -36,10 +42,42 @@ class _BookingsScreenState extends State<BookingsScreen> {
   // الأقسام المفتوحة بالكامل ("عرض الكل")، لكل قسم حالته
   final Set<String> _expanded = {};
 
+  /// الحجز الذي يُلغى الآن (تتعطل أزرار الإلغاء حتى ينتهي)
+  String? _busyId;
+
+  @override
+  void initState() {
+    super.initState();
+    // الشاشة تُبنى مع الصدفة (IndexedStack)، فالاستماع جاهز قبل أي طلب
+    BookingsScreen.focusBooking.addListener(_onFocus);
+  }
+
   @override
   void dispose() {
+    BookingsScreen.focusBooking.removeListener(_onFocus);
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  /// يفتح تبويب الحجز المطلوب (الحالية إذا لم يُعثر عليه)، ويمسح البحث
+  void _onFocus() {
+    final id = BookingsScreen.focusBooking.value;
+    if (id == null) return;
+    BookingsScreen.focusBooking.value = null;
+    final a = AppointmentRepository.appointments.value
+        .where((x) => x.id == id)
+        .firstOrNull;
+    final tab = switch (a?.status) {
+      AppointmentStatus.completed => 1,
+      AppointmentStatus.canceled ||
+      AppointmentStatus.rejected ||
+      AppointmentStatus.notDone ||
+      AppointmentStatus.expired ||
+      AppointmentStatus.canceledByProvider => 2,
+      _ => 0,
+    };
+    _searchCtrl.clear();
+    if (mounted) setState(() => _tab = tab);
   }
 
   // ── عرض أول 3 فقط (البحث يعرض كل النتائج)
@@ -97,6 +135,8 @@ class _BookingsScreenState extends State<BookingsScreen> {
         AppointmentStatus.canceled,
         AppointmentStatus.rejected,
         AppointmentStatus.notDone,
+        AppointmentStatus.expired,
+        AppointmentStatus.canceledByProvider,
       },
     };
     final query = _searchCtrl.text.trim();
@@ -213,27 +253,43 @@ class _BookingsScreenState extends State<BookingsScreen> {
     return _cardButton(label: 'احجز مرة أخرى', onPressed: () => _rebook(a));
   }
 
-  Widget _ratingBox(double rating) {
-    return Container(
-      height: 44,
-      decoration: BoxDecoration(
-        color: AppColors.primary50,
+  /// تقييم المريض، والضغط عليه يفتح نافذة التعديل
+  /// (إذا حذف المقدم حسابه: عرض فقط، بلا تعديل)
+  Widget _ratingBox(Appointment a) {
+    final editable = AppointmentRepository.canRate(a);
+    return Material(
+      color: AppColors.primary50,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
         borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Icon(Icons.star_rounded, size: 16, color: _star),
-          const SizedBox(width: 4),
-          Text(
-            'تقييمك: ${rating.toStringAsFixed(1)}',
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: AppColors.primary800,
-            ),
+        onTap: editable ? () => _openRating(a) : null,
+        child: SizedBox(
+          height: 44,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.star_rounded, size: 16, color: _star),
+              const SizedBox(width: 4),
+              Text(
+                'تقييمك: ${a.rating!.toStringAsFixed(1)}',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.primary800,
+                ),
+              ),
+              if (editable) ...[
+                const SizedBox(width: 4),
+                const Icon(
+                  Icons.edit_outlined,
+                  size: 16,
+                  color: AppColors.primary800,
+                  semanticLabel: 'تعديل التقييم',
+                ),
+              ],
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -280,15 +336,16 @@ class _BookingsScreenState extends State<BookingsScreen> {
   Widget? _actions(Appointment a) {
     switch (a.status) {
       case AppointmentStatus.confirmed:
-        // البطاقة تعرض رقم التواصل تلقائياً للحجز المؤكد
-        return null;
+        // حتى ساعتين قبل الموعد يُلغى من التطبيق، وبعدها عبر الدعم
+        if (!AppointmentRepository.canCancel(a)) {
+          return _cardButton(
+            label: 'للإلغاء تواصل مع الدعم',
+            onPressed: () => Navigator.pushNamed(context, 'Help'),
+          );
+        }
+        return _cancelButton(a, 'إلغاء الحجز');
       case AppointmentStatus.pending:
-        return _cardButton(
-          label: 'إلغاء الطلب',
-          foreground: AppColors.error700,
-          borderColor: AppColors.error100,
-          onPressed: () => _confirmCancel(a),
-        );
+        return _cancelButton(a, 'إلغاء الطلب');
       case AppointmentStatus.awaitingConfirmation:
         return _cardButton(
           label: 'تأكيد الزيارة',
@@ -319,19 +376,23 @@ class _BookingsScreenState extends State<BookingsScreen> {
           children: [
             Row(
               children: [
-                Expanded(
-                  child: a.rating != null
-                      ? _ratingBox(a.rating!)
-                      : _cardButton(
-                          label: 'قيّم الزيارة',
-                          background: AppColors.primary600,
-                          foreground: AppColors.white,
-                          borderColor: null,
-                          onPressed: () => _openRating(a),
-                        ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(child: _rebookButton(a)),
+                // حذف المقدم حسابه: يبقى التقييم السابق للعرض، ويختفي زر التقييم
+                if (a.rating != null || AppointmentRepository.canRate(a)) ...[
+                  Expanded(
+                    child: a.rating != null
+                        ? _ratingBox(a)
+                        : _cardButton(
+                            label: 'قيّم الزيارة',
+                            background: AppColors.primary600,
+                            foreground: AppColors.white,
+                            borderColor: null,
+                            onPressed: () => _openRating(a),
+                          ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                if (AppointmentRepository.providerExists(a.providerId))
+                  Expanded(child: _rebookButton(a)),
               ],
             ),
             const SizedBox(height: 16),
@@ -344,19 +405,95 @@ class _BookingsScreenState extends State<BookingsScreen> {
         return Row(
           children: [
             Expanded(child: _reasonText('ألغيت هذا الطلب')),
-            const SizedBox(width: 8),
-            Expanded(child: _rebookButton(a)),
+            // حذف المقدم حسابه: لا «احجز مرة أخرى»
+            if (AppointmentRepository.providerExists(a.providerId)) ...[
+              const SizedBox(width: 8),
+              Expanded(child: _rebookButton(a)),
+            ],
           ],
         );
       case AppointmentStatus.rejected:
-        return Row(
-          children: [
-            Expanded(child: _reasonText('لم يتمكن مقدم الرعاية من قبول الطلب')),
-            const SizedBox(width: 8),
-            Expanded(child: _rebookButton(a)),
-          ],
+        return _otherProviderRow(
+          a,
+          _reasonText('لم يتمكن مقدم الرعاية من قبول الطلب'),
+        );
+      case AppointmentStatus.expired:
+        return _otherProviderRow(
+          a,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _reasonText('انتهت مهلة الرد'),
+              _reasonText('لم يرد مقدم الرعاية في الوقت المحدد'),
+            ],
+          ),
+        );
+      case AppointmentStatus.canceledByProvider:
+        final reason = a.cancelReason?.trim() ?? '';
+        return _otherProviderRow(
+          a,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _reasonText('ألغاه مقدم الرعاية'),
+              if (reason.isNotEmpty) _reasonText('السبب: $reason'),
+            ],
+          ),
         );
     }
+  }
+
+  /// زر الإلغاء الأحمر، ويتعطل أثناء تنفيذ أي إلغاء
+  Widget _cancelButton(Appointment a, String label) {
+    final busy = _busyId == a.id;
+    return AppButton(
+      height: 44,
+      fontSize: 13,
+      text: busy ? 'جارٍ الإلغاء...' : label,
+      onPressed: _busyId != null ? null : () => _confirmCancel(a),
+      backgroundColor: AppColors.white,
+      foregroundColor: AppColors.error700,
+      borderColor: AppColors.error100,
+    );
+  }
+
+  /// الخدمة من الكتالوج بعنوانها (null إن لم تُوجد)
+  ServiceItem? _catalogService(String title) {
+    for (final s in [
+      ...nursingServices,
+      ...physioServices,
+      ...labServices,
+      ...doctorServices,
+    ]) {
+      if (s.title == title) return s;
+    }
+    return null;
+  }
+
+  /// النص + زر "اختر مقدّمًا آخر" (يختفي الزر إن لم تُوجد الخدمة في الكتالوج)
+  Widget _otherProviderRow(Appointment a, Widget reason) {
+    final service = _catalogService(a.service.title);
+    return Row(
+      children: [
+        Expanded(child: reason),
+        if (service != null) ...[
+          const SizedBox(width: 8),
+          Expanded(
+            child: _cardButton(
+              label: 'اختر مقدّمًا آخر',
+              onPressed: () => Navigator.pushNamed(
+                context,
+                'ServiceDetails',
+                arguments: ServiceDetailsArgs(
+                  service: service,
+                  categoryTitle: a.categoryTitle,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
   }
 
   // ───────────────────────── الإجراءات ─────────────────────────
@@ -373,14 +510,22 @@ class _BookingsScreenState extends State<BookingsScreen> {
   }
 
   Future<void> _confirmCancel(Appointment a) async {
-    // الحوار مشترك مع الرئيسية
-    final confirmed = await showCancelBookingDialog(context);
+    // الحوار والتنفيذ مشتركان مع الرئيسية
+    final booking = a.status == AppointmentStatus.confirmed;
+    final ok = await cancelBookingWithConfirm(
+      context,
+      a,
+      onBusy: (busy) {
+        if (mounted) setState(() => _busyId = busy ? a.id : null);
+      },
+    );
 
-    if (!confirmed || !mounted) return;
-    AppointmentRepository.cancel(a.id);
+    if (!ok || !mounted) return;
     _showDone(
-      'تم إلغاء الطلب',
-      'انتقل طلبك إلى تبويب الملغاة.',
+      booking ? 'تم إلغاء الحجز' : 'تم إلغاء الطلب',
+      booking
+          ? 'انتقل حجزك إلى تبويب الملغاة.'
+          : 'انتقل طلبك إلى تبويب الملغاة.',
       kind: _DoneKind.canceled,
     );
   }
@@ -432,7 +577,11 @@ class _BookingsScreenState extends State<BookingsScreen> {
     );
 
     if (sent != true || !mounted) return;
-    _showDone('تم إرسال تقييمك', 'شكراً لك على مشاركة رأيك.');
+    if (a.rating != null) {
+      _showDone('تم تحديث تقييمك', 'شكراً لك على مشاركة رأيك.');
+    } else {
+      _showDone('تم إرسال تقييمك', 'شكراً لك على مشاركة رأيك.');
+    }
   }
 
   void _showDone(
@@ -718,19 +867,50 @@ class _RateVisitSheetState extends State<_RateVisitSheet> {
   final _commentCtrl = TextEditingController();
   int _rating = 0;
 
+  // أثناء الإرسال (لمنع الضغط المزدوج)
+  bool _busy = false;
+
+  /// تعديل تقييم سابق (النافذة تبدأ بالتقييم القديم)
+  bool get _editing => widget.appointment.rating != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final a = widget.appointment;
+    _rating = a.rating?.round() ?? 0;
+    _commentCtrl.text = a.comment ?? '';
+  }
+
   @override
   void dispose() {
     _commentCtrl.dispose();
     super.dispose();
   }
 
-  void _submit() {
-    AppointmentRepository.rate(
-      widget.appointment.id,
-      _rating.toDouble(),
-      _commentCtrl.text.trim(),
+  Future<void> _submit() async {
+    if (_rating == 0 || _busy) return;
+    setState(() => _busy = true);
+    final result = await AppointmentRepository.rate(
+      widget.appointment,
+      _rating,
+      _commentCtrl.text,
     );
-    Navigator.pop(context, true);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (result == VisitResult.ok) {
+      Navigator.pop(context, true);
+      return;
+    }
+    await showVisitError(
+      context,
+      result,
+      title: rateErrorTitle,
+      notAllowed: rateNotAllowedMessage,
+    );
+    // رفض القواعد: لا فائدة من بقاء النافذة
+    if (result == VisitResult.notAllowed && mounted) {
+      Navigator.pop(context, false);
+    }
   }
 
   @override
@@ -741,7 +921,7 @@ class _RateVisitSheetState extends State<_RateVisitSheet> {
       borderSide: const BorderSide(color: _border),
     );
 
-    return Directionality(
+    final dialog = Directionality(
       textDirection: TextDirection.rtl,
       child: Dialog(
         backgroundColor: AppColors.white,
@@ -755,9 +935,9 @@ class _RateVisitSheetState extends State<_RateVisitSheet> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
-                'كيف كانت زيارتك؟',
-                style: TextStyle(
+              Text(
+                _editing ? 'تعديل تقييمك' : 'كيف كانت زيارتك؟',
+                style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
                   color: AppColors.neutralDarkActive,
@@ -779,7 +959,9 @@ class _RateVisitSheetState extends State<_RateVisitSheet> {
                 children: List.generate(5, (i) {
                   final value = i + 1;
                   return IconButton(
-                    onPressed: () => setState(() => _rating = value),
+                    onPressed: _busy
+                        ? null
+                        : () => setState(() => _rating = value),
                     tooltip: '$value من 5',
                     icon: Icon(
                       Icons.star_rounded,
@@ -793,6 +975,8 @@ class _RateVisitSheetState extends State<_RateVisitSheet> {
               TextField(
                 controller: _commentCtrl,
                 maxLines: 3,
+                maxLength: AppointmentRepository.commentMax,
+                enabled: !_busy,
                 style: const TextStyle(fontSize: 13),
                 decoration: InputDecoration(
                   hintText: 'أضف تعليقاً (اختياري)',
@@ -812,13 +996,18 @@ class _RateVisitSheetState extends State<_RateVisitSheet> {
               AppButton(
                 height: 44,
                 fontSize: 13,
-                text: 'إرسال التقييم',
-                onPressed: _rating == 0 ? null : _submit,
+                text: _busy
+                    ? 'جارٍ الإرسال...'
+                    : (_editing ? 'حفظ التعديل' : 'إرسال التقييم'),
+                onPressed: _rating == 0 || _busy ? null : _submit,
               ),
             ],
           ),
         ),
       ),
     );
+
+    // أثناء الإرسال لا تُغلق النافذة (رجوع أو ضغط خارجها)
+    return PopScope(canPop: !_busy, child: dialog);
   }
 }

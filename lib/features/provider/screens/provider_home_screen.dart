@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:my_first_app/core/theme/app_colors.dart';
+import 'package:my_first_app/core/widgets/notifications_view.dart';
 import 'package:my_first_app/features/provider/screens/provider_appointment_details_screen.dart'
     show showProviderDeclineSheet;
 import 'package:my_first_app/features/provider/services/provider_appointment_model.dart';
@@ -25,14 +26,9 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
   // الاسم الأول من ملفي في Firestore
   String get _providerName =>
       ProviderProfileRepository.name.trim().split(' ').first;
-  // بيانات وهمية 🔥 لاحقاً: من Firebase
-  static const int _unreadCount = 2;
-  static const int _visitsToday = 3;
-  static const int _totalPatients = 12;
-
   bool _available = true;
 
-  // الطلبات والمواعيد من المخزن المشترك 🔥 لاحقاً: من Firebase
+  // الطلبات والمواعيد من المخزن المشترك (استماع مباشر لـ Firestore)
   List<ProviderAppointment> get _requests => ProviderAppointmentRepository
       .appointments
       .value
@@ -54,25 +50,48 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
     return n.isEmpty ? '?' : n[0];
   }
 
-  Future<void> _refresh() async {
-    // 🔥 لاحقاً: جلب الطلبات والمواعيد من Firebase
-    await Future.delayed(const Duration(milliseconds: 600));
+
+  // الطلب الذي يُنفَّذ قبوله أو رفضه الآن (لمنع الضغط المزدوج)
+  String? _busyId;
+
+  /// رسالة الخطأ بعد القبول/الرفض، وترجع true عند النجاح
+  Future<bool> _handleResult(ProviderActionResult result) async {
+    final error = ProviderAppointmentRepository.errorMessage(result);
+    if (error == null) return true;
+    if (!mounted) return false;
+    await showProviderDialog(
+      context,
+      title: error.$1,
+      message: error.$2,
+      confirmText: 'حسناً',
+    );
+    return false;
   }
 
   Future<void> _accept(ProviderAppointment r) async {
-    ProviderAppointmentRepository.accept(r.id);
+    if (_busyId != null) return;
+    setState(() => _busyId = r.id);
+    final result = await ProviderAppointmentRepository.accept(r.id);
+    if (!mounted) return;
+    setState(() => _busyId = null);
+    if (!await _handleResult(result) || !mounted) return;
     await showProviderDialog(
       context,
       title: 'تم قبول الطلب',
-      message: 'ستجد الموعد ضمن مواعيدك القادمة.',
+      message: 'سيظهر الموعد ضمن المواعيد القادمة.',
       confirmText: 'حسناً',
     );
   }
 
   Future<void> _decline(ProviderAppointment r) async {
+    if (_busyId != null) return;
     final reason = await showProviderDeclineSheet(context);
-    if (reason == null) return;
-    ProviderAppointmentRepository.decline(r.id, reason);
+    if (reason == null || !mounted) return;
+    setState(() => _busyId = r.id);
+    final result = await ProviderAppointmentRepository.decline(r.id, reason);
+    if (!mounted) return;
+    setState(() => _busyId = null);
+    await _handleResult(result);
   }
 
   void _showDetails(ProviderAppointment a) {
@@ -132,50 +151,21 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
             ),
           ),
           const SizedBox(width: 8),
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Material(
-                color: AppColors.white,
-                shape: const CircleBorder(side: BorderSide(color: _border)),
-                child: IconButton(
-                  tooltip: 'الإشعارات',
-                  onPressed: () =>
-                      Navigator.pushNamed(context, 'ProviderNotifications'),
-                  icon: const Icon(
-                    Icons.notifications_none_rounded,
-                    color: AppColors.neutralDarkActive,
-                  ),
+          // عدد غير المقروء فوق الجرس
+          NotificationBadge(
+            child: Material(
+              color: AppColors.white,
+              shape: const CircleBorder(side: BorderSide(color: _border)),
+              child: IconButton(
+                tooltip: 'الإشعارات',
+                onPressed: () =>
+                    Navigator.pushNamed(context, 'ProviderNotifications'),
+                icon: const Icon(
+                  Icons.notifications_none_rounded,
+                  color: AppColors.neutralDarkActive,
                 ),
               ),
-              if (_unreadCount > 0)
-                Positioned(
-                  top: 0,
-                  right: 0,
-                  child: IgnorePointer(
-                    child: Container(
-                      constraints: const BoxConstraints(
-                        minWidth: 16,
-                        minHeight: 16,
-                      ),
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: AppColors.star,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        '$_unreadCount',
-                        style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.neutralDarkActive,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
+            ),
           ),
         ],
       ),
@@ -297,11 +287,20 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
   Widget _stats() {
     return Row(
       children: [
-        _statCard(Icons.event, '$_visitsToday', 'زيارات اليوم'),
+        // كلها من الحجوزات الحقيقية
+        _statCard(
+          Icons.event,
+          '${ProviderAppointmentRepository.visitsToday}',
+          'زيارات اليوم',
+        ),
         const SizedBox(width: 8),
         _statCard(Icons.hourglass_empty, '${_requests.length}', 'بانتظار الرد'),
         const SizedBox(width: 8),
-        _statCard(Icons.people, '$_totalPatients', 'إجمالي المرضى'),
+        _statCard(
+          Icons.people,
+          '${ProviderAppointmentRepository.patientsCount}',
+          'إجمالي المرضى',
+        ),
       ],
     );
   }
@@ -395,9 +394,16 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
       appointment: r,
       chip: providerExpiryChip(r.expires),
       onTap: () => _showDetails(r),
-      footer: ProviderRequestActions(
-        onAccept: () => _accept(r),
-        onDecline: () => _decline(r),
+      // أثناء التنفيذ: الزرّان معطّلان
+      footer: IgnorePointer(
+        ignoring: _busyId != null,
+        child: Opacity(
+          opacity: _busyId == r.id ? 0.5 : 1,
+          child: ProviderRequestActions(
+            onAccept: () => _accept(r),
+            onDecline: () => _decline(r),
+          ),
+        ),
       ),
     );
   }
@@ -438,7 +444,8 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
       highlighted: true,
       chip: providerChip('مؤكد', AppColors.primary800, AppColors.white),
       onTap: () => _showDetails(r),
-      footer: ProviderPhoneBox(phone: r.phone),
+      // الرقم يظهر فقط إذا قُرئت بيانات المريض
+      footer: r.phone.isEmpty ? null : ProviderPhoneBox(phone: r.phone),
     );
   }
 
@@ -459,7 +466,7 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
           _emptyCard(
             Icons.event_outlined,
             'لا مواعيد قادمة',
-            'فعّل التوفر لتصلك طلبات جديدة',
+            'تفعيل التوفر يتيح وصول طلبات جديدة',
           )
         else
           _upcomingCard(next),
@@ -477,32 +484,28 @@ class _ProviderHomeScreenState extends State<ProviderHomeScreen> {
         builder: (context, _, _) {
           return Scaffold(
             backgroundColor: AppColors.background,
-            body: RefreshIndicator(
-              color: AppColors.primary600,
-              onRefresh: _refresh,
-              child: ListView(
-                padding: EdgeInsets.zero,
-                physics: const AlwaysScrollableScrollPhysics(),
-                children: [
-                  _header(),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: _availabilityCard(),
+            // البيانات تصل مباشرة من Firestore، فلا حاجة للسحب للتحديث
+            body: ListView(
+              padding: EdgeInsets.zero,
+              children: [
+                _header(),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: _availabilityCard(),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 24, 16, 16),
+                  child: Column(
+                    children: [
+                      _stats(),
+                      const SizedBox(height: 24),
+                      _requestsSection(),
+                      const SizedBox(height: 24),
+                      _upcomingSection(),
+                    ],
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 24, 16, 16),
-                    child: Column(
-                      children: [
-                        _stats(),
-                        const SizedBox(height: 24),
-                        _requestsSection(),
-                        const SizedBox(height: 24),
-                        _upcomingSection(),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           );
         },

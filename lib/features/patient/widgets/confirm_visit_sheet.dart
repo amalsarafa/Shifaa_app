@@ -6,9 +6,34 @@ import 'package:my_first_app/features/patient/services/appointment_model.dart';
 import 'package:my_first_app/features/patient/services/appointment_repository.dart';
 import 'package:my_first_app/features/patient/widgets/app_button.dart';
 import 'package:my_first_app/features/patient/widgets/appointment_card.dart';
+import 'package:my_first_app/features/provider/widgets/provider_dialog.dart';
 
 /// مراحل الحوار داخل نفس الـ sheet
 enum _Step { question, rate, report, reported }
+
+/// عنوان ورسالة رفض التقييم (مشتركة مع نافذة التقييم في "حجوزاتي")
+const String rateErrorTitle = 'تعذّر إرسال التقييم';
+const String rateNotAllowedMessage = 'لم يعد بالإمكان تقييم هذه الزيارة.';
+
+/// حوار خطأ لتأكيد الزيارة أو البلاغ أو التقييم.
+/// [notAllowed] رسالة رفض القواعد أو انتهاء المهلة الخاصة بكل إجراء
+Future<void> showVisitError(
+  BuildContext context,
+  VisitResult result, {
+  required String title,
+  required String notAllowed,
+}) {
+  return showProviderDialog(
+    context,
+    title: title,
+    message: switch (result) {
+      VisitResult.notAllowed => notAllowed,
+      VisitResult.offline => 'تعذّر الاتصال بالإنترنت، تحقق منه وحاول مرة أخرى',
+      _ => 'تعذّر تنفيذ الطلب، حاول مرة أخرى',
+    },
+    confirmText: 'حسناً',
+  );
+}
 
 /// حوار "هل تمت زيارتك؟" بعد أن ينهي مقدم الرعاية الزيارة
 class ConfirmVisitSheet extends StatefulWidget {
@@ -70,25 +95,79 @@ class _ConfirmVisitSheetState extends State<ConfirmVisitSheet> {
   }
 
   // ───────────────────────── الإجراءات ─────────────────────────
-  void _yes() {
-    AppointmentRepository.confirmVisit(_a.id);
-    setState(() => _step = _Step.rate);
-  }
+  // أثناء الإرسال (لمنع الضغط المزدوج)
+  bool _busy = false;
 
-  void _submitRating() {
-    AppointmentRepository.rate(
-      _a.id,
-      _rating.toDouble(),
-      _commentCtrl.text.trim(),
+  /// رسالة الخطأ، وترجع true عند النجاح
+  Future<bool> _handleResult(
+    VisitResult result, {
+    required _Step action,
+  }) async {
+    if (result == VisitResult.ok) return true;
+    if (!mounted) return false;
+    final (title, notAllowed) = switch (action) {
+      _Step.report => (
+        'تعذّر إرسال البلاغ',
+        'انتهت مهلة الإبلاغ عن هذه الزيارة. إذا كانت هناك مشكلة تواصل مع الدعم.',
+      ),
+      _Step.rate => (rateErrorTitle, rateNotAllowedMessage),
+      _ => ('تعذّر تأكيد الزيارة', 'لم يعد بالإمكان تأكيد هذه الزيارة.'),
+    };
+    await showVisitError(
+      context,
+      result,
+      title: title,
+      notAllowed: notAllowed,
     );
-    Navigator.pop(context);
+    // انتهت النافذة أو تغيّرت الحالة: لا فائدة من بقاء الحوار
+    if (result == VisitResult.notAllowed && mounted) Navigator.pop(context);
+    return false;
   }
 
-  void _submitReport() {
-    final other = _otherCtrl.text.trim();
-    final reason = _isOther && other.isNotEmpty ? other : _reasons[_reason!];
-    AppointmentRepository.reportVisitNotDone(_a.id, reason);
-    setState(() => _step = _Step.reported);
+  Future<void> _yes() async {
+    setState(() => _busy = true);
+    final result = await AppointmentRepository.confirmVisit(_a);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (await _handleResult(result, action: _Step.question) && mounted) {
+      // حذف المقدم حسابه: التأكيد تمّ، ولا خطوة تقييم
+      if (!AppointmentRepository.providerExists(_a.providerId)) {
+        Navigator.pop(context);
+        return;
+      }
+      setState(() => _step = _Step.rate);
+    }
+  }
+
+  Future<void> _submitRating() async {
+    if (_rating == 0 || _busy) return;
+    setState(() => _busy = true);
+    final result = await AppointmentRepository.rate(
+      _a,
+      _rating,
+      _commentCtrl.text,
+    );
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (await _handleResult(result, action: _Step.rate) && mounted) {
+      Navigator.pop(context);
+    }
+  }
+
+  /// السبب إجباري: خيار من القائمة، و«سبب آخر» يحتاج نصًا مكتوبًا
+  bool get _reasonValid =>
+      _reason != null && (!_isOther || _otherCtrl.text.trim().isNotEmpty);
+
+  Future<void> _submitReport() async {
+    if (!_reasonValid || _busy) return;
+    final reason = _isOther ? _otherCtrl.text.trim() : _reasons[_reason!];
+    setState(() => _busy = true);
+    final result = await AppointmentRepository.reportVisitNotDone(_a, reason);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (await _handleResult(result, action: _Step.report) && mounted) {
+      setState(() => _step = _Step.reported);
+    }
   }
 
   // ───────────────────────── مكونات مشتركة ─────────────────────────
@@ -130,9 +209,10 @@ class _ConfirmVisitSheetState extends State<ConfirmVisitSheet> {
     );
   }
 
+  /// معطّل أثناء الإرسال
   Widget _laterButton({VoidCallback? onPressed, String label = 'لاحقاً'}) {
     return TextButton(
-      onPressed: onPressed ?? () => Navigator.pop(context),
+      onPressed: _busy ? null : (onPressed ?? () => Navigator.pop(context)),
       child: Text(
         label,
         style: const TextStyle(
@@ -149,10 +229,18 @@ class _ConfirmVisitSheetState extends State<ConfirmVisitSheet> {
     borderSide: BorderSide(color: color),
   );
 
-  Widget _textField(TextEditingController ctrl, String hint) {
+  Widget _textField(
+    TextEditingController ctrl,
+    String hint, {
+    int? maxLength,
+    ValueChanged<String>? onChanged,
+  }) {
     return TextField(
       controller: ctrl,
       maxLines: 3,
+      maxLength: maxLength,
+      onChanged: onChanged,
+      enabled: !_busy,
       style: const TextStyle(fontSize: 13, color: AppColors.neutralDarkActive),
       decoration: InputDecoration(
         hintText: hint,
@@ -266,8 +354,8 @@ class _ConfirmVisitSheetState extends State<ConfirmVisitSheet> {
         AppButton(
           height: 48,
           fontSize: 14,
-          text: 'نعم، تمت الزيارة',
-          onPressed: _yes,
+          text: _busy ? 'جارٍ الإرسال...' : 'نعم، تمت الزيارة',
+          onPressed: _busy ? null : _yes,
         ),
         const SizedBox(height: 8),
         AppButton(
@@ -277,7 +365,7 @@ class _ConfirmVisitSheetState extends State<ConfirmVisitSheet> {
           backgroundColor: AppColors.white,
           foregroundColor: AppColors.error700,
           borderColor: AppColors.error100,
-          onPressed: () => setState(() => _step = _Step.report),
+          onPressed: _busy ? null : () => setState(() => _step = _Step.report),
         ),
       ],
     );
@@ -302,7 +390,7 @@ class _ConfirmVisitSheetState extends State<ConfirmVisitSheet> {
           children: List.generate(5, (i) {
             final value = i + 1;
             return IconButton(
-              onPressed: () => setState(() => _rating = value),
+              onPressed: _busy ? null : () => setState(() => _rating = value),
               tooltip: '$value من 5',
               icon: Icon(
                 Icons.star_rounded,
@@ -313,13 +401,17 @@ class _ConfirmVisitSheetState extends State<ConfirmVisitSheet> {
           }),
         ),
         const SizedBox(height: 16),
-        _textField(_commentCtrl, 'أضف تعليقاً (اختياري)'),
+        _textField(
+          _commentCtrl,
+          'أضف تعليقاً (اختياري)',
+          maxLength: AppointmentRepository.commentMax,
+        ),
         const SizedBox(height: 16),
         AppButton(
           height: 48,
           fontSize: 14,
-          text: 'إرسال التقييم',
-          onPressed: _rating == 0 ? null : _submitRating,
+          text: _busy ? 'جارٍ الإرسال...' : 'إرسال التقييم',
+          onPressed: _rating == 0 || _busy ? null : _submitRating,
         ),
         const SizedBox(height: 8),
         _laterButton(),
@@ -334,7 +426,7 @@ class _ConfirmVisitSheetState extends State<ConfirmVisitSheet> {
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => setState(() => _reason = i),
+      onTap: _busy ? null : () => setState(() => _reason = i),
       child: Container(
         height: 48,
         padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -394,16 +486,21 @@ class _ConfirmVisitSheetState extends State<ConfirmVisitSheet> {
           const SizedBox(height: 8),
         ],
         if (_isOther) ...[
-          _textField(_otherCtrl, 'اكتب ما حدث'),
+          _textField(
+            _otherCtrl,
+            'اكتب ما حدث (إجباري)',
+            maxLength: AppointmentRepository.notDoneReasonMax,
+            onChanged: (_) => setState(() {}),
+          ),
           const SizedBox(height: 8),
         ],
         const SizedBox(height: 8),
         AppButton(
           height: 48,
           fontSize: 14,
-          text: 'إرسال',
+          text: _busy ? 'جارٍ الإرسال...' : 'إرسال',
           backgroundColor: AppColors.error600,
-          onPressed: _reason == null ? null : _submitReport,
+          onPressed: !_reasonValid || _busy ? null : _submitReport,
         ),
         const SizedBox(height: 8),
         _laterButton(
@@ -449,24 +546,28 @@ class _ConfirmVisitSheetState extends State<ConfirmVisitSheet> {
       _Step.reported => _reportedView(),
     };
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(16, 8, 16, 16 + inset),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _handle(),
-                AnimatedSize(
-                  duration: const Duration(milliseconds: 200),
-                  curve: Curves.easeOut,
-                  alignment: Alignment.topCenter,
-                  child: KeyedSubtree(key: ValueKey(_step), child: body),
-                ),
-              ],
+    // أثناء الإرسال لا يُغلق الحوار بزر الرجوع
+    return PopScope(
+      canPop: !_busy,
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(16, 8, 16, 16 + inset),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _handle(),
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeOut,
+                    alignment: Alignment.topCenter,
+                    child: KeyedSubtree(key: ValueKey(_step), child: body),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

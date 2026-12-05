@@ -27,21 +27,29 @@ class ProviderPatient {
   });
 
   String get lastVisit => visits.isEmpty ? '' : visits.first.date;
+
+  /// "ذكر · 41 سنة"، والعمر يظهر فقط إن عُرف تاريخ الميلاد
+  String get genderAge =>
+      [if (gender.isNotEmpty) gender, if (age > 0) '$age سنة'].join(' · ');
 }
 
 class ProviderPatientsRepository {
-  // 🔥 لاحقاً: تُقرأ من ملف المريض نفسه في Firebase
-  static const Map<String, String> _birthDates = {
-    'p5': '12 / 03 / 1981',
-    'p6': '04 / 09 / 1997',
-  };
+  /// "12 / 03 / 1981"، أو "—" إن لم يوجد
+  static String _formatBirth(DateTime? d) {
+    if (d == null) return '—';
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(d.day)} / ${two(d.month)} / ${d.year}';
+  }
 
   /// المرضى الذين لهم زيارة مكتملة فقط، الأحدث زيارةً أولاً
   static List<ProviderPatient> fromAppointments(List<ProviderAppointment> all) {
     final order = <String>[];
     final groups = <String, List<ProviderAppointment>>{};
 
-    for (final a in all) {
+    // القائمة مرتبة تصاعديًا، فنعكسها لتكون الأحدث أولاً
+    final newestFirst = [...all]
+      ..sort((a, b) => b.startsAt.compareTo(a.startsAt));
+    for (final a in newestFirst) {
       if (a.status != ProviderApptStatus.completed) continue;
       groups
           .putIfAbsent(a.patientId, () {
@@ -64,7 +72,8 @@ class ProviderPatientsRepository {
             phone: f.phone,
             place: f.place,
             address: f.address,
-            birthDate: _birthDates[id] ?? '—',
+            // من بيانات الحجز الحقيقية (private/patient)
+            birthDate: _formatBirth(f.birthDate),
             visits: v,
           );
         }(),

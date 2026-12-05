@@ -5,11 +5,8 @@ class ServiceItem {
   final String duration;
   final String image;
 
-  final double rating;
-  final int reviewsCount;
   final String longDescription;
   final String availability;
-  final List<CareProvider> providers;
 
   const ServiceItem({
     required this.title,
@@ -17,15 +14,28 @@ class ServiceItem {
     required this.price,
     required this.duration,
     required this.image,
-    this.rating = 4.8,
-    this.reviewsCount = 100,
     this.longDescription = '',
     this.availability = 'يومياً',
-    this.providers = const [],
   });
+
+  /// أكبر رقم في النص: "15-30 د" ← 30، "₪25" ← 25. لا يوجد رقم ← null
+  static int? _largestNumber(String text) {
+    final nums = RegExp(
+      r'\d+',
+    ).allMatches(text).map((m) => int.parse(m.group(0)!));
+    return nums.isEmpty ? null : nums.reduce((a, b) => a > b ? a : b);
+  }
+
+  /// مدة الزيارة بالدقائق (أكبر رقم في نص المدة)، بين 15 و60
+  int get visitMinutes => (_largestNumber(duration) ?? 30).clamp(15, 60);
+
+  /// السعر كرقم (أكبر رقم في نص السعر)
+  int get priceValue => _largestNumber(price) ?? 0;
 }
 
 class CareProvider {
+  final String id; // uid مقدم الرعاية في Firestore
+  final String governorateId; // محافظة الخدمة ('' = غير معروفة)
   final String name;
   final String role;
   final double rating;
@@ -37,9 +47,10 @@ class CareProvider {
   final int visitsDone;
   final String about;
   final bool isVerified;
-  final List<ProviderReview> reviews;
 
   const CareProvider({
+    this.id = '',
+    this.governorateId = '',
     required this.name,
     required this.role,
     required this.rating,
@@ -50,7 +61,6 @@ class CareProvider {
     this.visitsDone = 0,
     this.about = '',
     this.isVerified = true,
-    this.reviews = const [],
   });
 }
 

@@ -111,13 +111,14 @@ class ProviderPatientProfileScreen extends StatelessWidget {
                     color: AppColors.neutralDarkActive,
                   ),
                 ),
-                Text(
-                  '${p.gender} · ${p.age} سنة',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.neutralDark,
+                if (p.genderAge.isNotEmpty)
+                  Text(
+                    p.genderAge,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.neutralDark,
+                    ),
                   ),
-                ),
               ],
             ),
           ),

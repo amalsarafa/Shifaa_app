@@ -42,7 +42,7 @@ Future<DeleteResult> _deleteWithLoading(
                 ),
                 SizedBox(width: 16),
                 Text(
-                  'جارٍ حذف الحساب...',
+                  'جارٍ الحذف...',
                   style: TextStyle(
                     fontSize: 13,
                     color: AppColors.neutralDarkActive,
@@ -118,6 +118,37 @@ Future<void> _showDeletedDialog(BuildContext context) {
   );
 }
 
+/// عنوان ونص رسالة كل نتيجة (null عند النجاح).
+/// "لم يكتمل الحذف" آمنة للإعادة: الخطوات المنفّذة تُتخطّى أو تتكرر بلا ضرر
+(String, String)? _errorMessage(DeleteResult r) {
+  return switch (r) {
+    DeleteResult.ok => null,
+    DeleteResult.blockedSoonVisit => (
+      'لا يمكن حذف الحساب الآن',
+      'لديك زيارة مؤكدة باقٍ على موعدها أقل من ساعتين، ولا يمكن إلغاؤها الآن. '
+          'يمكنك حذف الحساب بعد انتهاء موعد الزيارة.',
+    ),
+    DeleteResult.blockedUpcoming => (
+      'لا يمكن حذف الحساب الآن',
+      'توجد مواعيد مؤكدة قادمة في الحساب. يُرجى إلغاؤها من صفحة المواعيد أولًا، '
+          'ثم إعادة المحاولة.',
+    ),
+    DeleteResult.offline => (
+      'لا يوجد اتصال',
+      'لم يكتمل الحذف. يُرجى التأكد من الاتصال بالإنترنت ثم إعادة المحاولة.',
+    ),
+    DeleteResult.notAllowed => (
+      'تعذّر حذف الحساب',
+      'لم يكتمل الحذف لأن إحدى الخطوات لم تُقبل. يُرجى إعادة المحاولة، '
+          'وإذا تكررت المشكلة يُرجى التواصل مع الدعم.',
+    ),
+    DeleteResult.needsRecentLogin || DeleteResult.failed => (
+      'تعذّر حذف الحساب',
+      'حدثت مشكلة أثناء الحذف، يُرجى إعادة المحاولة لاحقًا.',
+    ),
+  };
+}
+
 Future<void> deleteAccountFlow(BuildContext context) async {
   debugPrint('deleteAccountFlow: before deleteAccount #1'); // تشخيص
   var result = await _deleteWithLoading(
@@ -173,11 +204,12 @@ Future<void> deleteAccountFlow(BuildContext context) async {
 
   if (!context.mounted) return;
 
-  if (result != DeleteResult.ok) {
+  final error = _errorMessage(result);
+  if (error != null) {
     await showProviderDialog(
       context,
-      title: 'تعذّر حذف الحساب',
-      message: 'حدثت مشكلة أثناء الحذف، حاول مرة أخرى لاحقًا.',
+      title: error.$1,
+      message: error.$2,
       confirmText: 'حسنًا',
     );
     return;

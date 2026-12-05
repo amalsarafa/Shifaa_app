@@ -12,6 +12,9 @@ enum AppointmentStatus {
   notDone,
   canceled,
   rejected,
+  // طلب معلّق تجاوز expiresAt دون رد (تُحسب في التطبيق ولا تُخزَّن)
+  expired,
+  canceledByProvider,
 }
 
 class Appointment {
@@ -33,6 +36,21 @@ class Appointment {
   /// تقرير مقدم الرعاية بعد الزيارة (null = لم يُكتب تقرير)
   final VisitReport? report;
 
+  /// معرّف مقدم الرعاية في Firestore
+  final String providerId;
+
+  /// آخر موعد لرد المقدم على الطلب المعلّق
+  final DateTime? expiresAt;
+
+  /// موعد التأكيد التلقائي للزيارة (يكتبه المقدم لاحقًا)
+  final DateTime? autoConfirmAt;
+
+  /// سبب إلغاء مقدم الرعاية (إن ألغى)
+  final String? cancelReason;
+
+  /// مدة الخدمة المحفوظة في الحجز (0 = غير معروفة، نأخذها من الخدمة)
+  final int durationMinutes;
+
   const Appointment({
     required this.id,
     required this.provider,
@@ -47,6 +65,11 @@ class Appointment {
     this.comment,
     this.notDoneReason,
     this.report,
+    this.providerId = '',
+    this.expiresAt,
+    this.autoConfirmAt,
+    this.cancelReason,
+    this.durationMinutes = 0,
   });
 
   /// التاريخ مع الوقت، نستخدمه للترتيب
@@ -62,6 +85,7 @@ class Appointment {
     String? comment,
     String? notDoneReason,
     VisitReport? report,
+    Address? address,
   }) {
     return Appointment(
       id: id,
@@ -70,13 +94,18 @@ class Appointment {
       categoryTitle: categoryTitle,
       date: date,
       time: time,
-      address: address,
+      address: address ?? this.address,
       notes: notes,
       status: status ?? this.status,
       rating: rating ?? this.rating,
       comment: comment ?? this.comment,
       notDoneReason: notDoneReason ?? this.notDoneReason,
       report: report ?? this.report,
+      providerId: providerId,
+      expiresAt: expiresAt,
+      autoConfirmAt: autoConfirmAt,
+      cancelReason: cancelReason,
+      durationMinutes: durationMinutes,
     );
   }
 }

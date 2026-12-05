@@ -2,12 +2,20 @@
 import 'package:flutter/material.dart';
 import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/features/patient/screens/provider_profile_screen.dart';
+import 'package:my_first_app/features/patient/screens/service_details_screen.dart';
 import 'package:my_first_app/features/patient/services/address_model.dart';
 import 'package:my_first_app/features/patient/services/availability_repository.dart';
 import 'package:my_first_app/features/patient/services/medical_record_repository.dart';
 import 'package:my_first_app/features/patient/services/patient_repository.dart';
+import 'package:my_first_app/features/patient/services/providers_repository.dart';
 import 'package:my_first_app/features/patient/services/service_models.dart';
 import 'package:my_first_app/features/patient/widgets/app_button.dart';
+
+/// نتيجة الرجوع من شاشة التأكيد
+enum BookingResult {
+  // الموعد لم يعد متاحًا ← نعيد تحميل الأوقات
+  slotTaken,
+}
 
 /// بيانات الحجز اللي بتنتقل لشاشة التأكيد
 class BookingDraft {
@@ -78,6 +86,13 @@ class _BookServiceScreenState extends State<BookServiceScreen> {
   late List<DateTime> _days;
   bool _ready = false;
 
+  // تحميل الأوقات من Firestore
+  bool _loading = true;
+  bool _failed = false;
+
+  // المقدم محذوف، أو لم تعد الخدمة ضمن خدماته (مثلًا عند "احجز مرة أخرى")
+  bool _unavailable = false;
+
   DateTime? _selectedDay;
   String? _selectedTime;
 
@@ -97,20 +112,55 @@ class _BookServiceScreenState extends State<BookServiceScreen> {
       _daysCount,
       (i) => DateTime(today.year, today.month, today.day + i),
     );
-    for (final d in _days) {
-      _slots[d] = AvailabilityRepository.slotsFor(
-        providerKey: _args.provider.name, // لاحقاً: provider.id
-        date: d,
-        minutes: _visitMinutes(_args.service.duration),
+    _loadSlots();
+  }
+
+  /// يجلب أوقات الأيام المعروضة، ثم يختار أول يوم فيه وقت متاح
+  Future<void> _loadSlots() async {
+    try {
+      final slots = await AvailabilityRepository.slotsFor(
+        providerKey: _args.provider.id,
+        days: _days,
+        minutes: _args.service.visitMinutes,
       );
+      if (!mounted) return;
+      setState(() {
+        _slots
+          ..clear()
+          ..addAll(slots);
+        _loading = false;
+        _selectedTime = null;
+        // مستند المقدم جُلب أثناء حساب الأوقات: غير موجود، أو الخدمة ليست ضمن
+        // services عنده ← لم يعد متاحًا (وليس خطأ اتصال)
+        _unavailable = !ProvidersRepository.servicesOf(
+          _args.provider.id,
+        ).contains(_args.service.title);
+        // نبقي اليوم المختار إن بقي فيه وقت متاح، وإلا أول يوم متاح
+        if (_selectedDay != null && _hasFree(_selectedDay!)) return;
+        _selectedDay = null;
+        for (final d in _days) {
+          if (_hasFree(d)) {
+            _selectedDay = d;
+            break;
+          }
+        }
+      });
+    } catch (e) {
+      debugPrint('slotsFor error: $e');
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _failed = true;
+      });
     }
-    // أول يوم فيه وقت متاح
-    for (final d in _days) {
-      if (_hasFree(d)) {
-        _selectedDay = d;
-        break;
-      }
-    }
+  }
+
+  void _retry() {
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    _loadSlots();
   }
 
   @override
@@ -136,14 +186,6 @@ class _BookServiceScreenState extends State<BookServiceScreen> {
     return samePeriod ? '${a.substring(0, a.length - 2)} – $b' : '$a – $b';
   }
 
-  /// مدة الزيارة بالدقائق من نص مثل "15-30 د": نأخذ أكبر رقم (30)
-  int _visitMinutes(String duration) {
-    final nums = RegExp(
-      r'\d+',
-    ).allMatches(duration).map((m) => int.parse(m.group(0)!));
-    return nums.isEmpty ? 30 : nums.reduce((a, b) => a > b ? a : b);
-  }
-
   String _initial(String name) {
     final n = name.trim();
     return n.isEmpty ? '?' : n[0];
@@ -163,7 +205,21 @@ class _BookServiceScreenState extends State<BookServiceScreen> {
     );
   }
 
-  void _continue() {
+  /// محافظة المقدم: من بياناته، أو من مستنده المحفوظ (مثل "احجز مرة أخرى")
+  String get _providerArea {
+    final p = _args.provider;
+    return p.governorateId.isNotEmpty
+        ? p.governorateId
+        : ProvidersRepository.governorateOf(p.id);
+  }
+
+  /// العنوان المختار في محافظة لا يخدمها المقدم
+  bool get _outOfArea {
+    final area = _providerArea;
+    return area.isNotEmpty && _address.areaId != area;
+  }
+
+  Future<void> _continue() async {
     final draft = BookingDraft(
       provider: _args.provider,
       service: _args.service,
@@ -174,7 +230,13 @@ class _BookServiceScreenState extends State<BookServiceScreen> {
       notes: _notesCtrl.text.trim(),
     );
 
-    Navigator.pushNamed(context, 'BookingConfirmation', arguments: draft);
+    final result = await Navigator.pushNamed(
+      context,
+      'BookingConfirmation',
+      arguments: draft,
+    );
+    // الموعد لم يعد متاحًا ← نعيد تحميل الأوقات ونصفّر الوقت المختار
+    if (result == BookingResult.slotTaken && mounted) _retry();
   }
 
   // ───────────────────────── اختيار / إضافة عنوان ─────────────────────────
@@ -658,9 +720,19 @@ class _BookServiceScreenState extends State<BookServiceScreen> {
             width: double.infinity,
             padding: const EdgeInsets.all(16),
             decoration: _cardDecoration,
-            child: const Text(
-              'لا توجد أوقات متاحة لمقدم الرعاية حالياً.',
-              style: TextStyle(fontSize: 13, color: AppColors.neutralDark),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'لا توجد أوقات متاحة لمقدم الرعاية حالياً.',
+                  style: TextStyle(fontSize: 13, color: AppColors.neutralDark),
+                ),
+                // لا وقت فارغ في كل الأيام المعروضة ← مخرج لمقدم آخر
+                if (!_days.any(_hasFree)) ...[
+                  const SizedBox(height: 16),
+                  _otherProviderButton(),
+                ],
+              ],
             ),
           )
         else ...[
@@ -672,6 +744,74 @@ class _BookServiceScreenState extends State<BookServiceScreen> {
     );
   }
 
+  /// زر ثانوي يفتح قائمة مقدمي نفس الخدمة، دون رجوع لهذه الشاشة
+  Widget _otherProviderButton() {
+    return AppButton(
+      height: 44,
+      fontSize: 13,
+      text: 'اختر مقدّمًا آخر',
+      backgroundColor: AppColors.white,
+      foregroundColor: AppColors.primary800,
+      borderColor: AppColors.primary200,
+      onPressed: () => Navigator.pushReplacementNamed(
+        context,
+        'ServiceDetails',
+        arguments: ServiceDetailsArgs(
+          service: _args.service,
+          categoryTitle: _args.categoryTitle,
+        ),
+      ),
+    );
+  }
+
+  /// مكان اليوم والوقت عندما لم يعد المقدم متاحًا لهذه الخدمة
+  Widget _unavailableBox() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: _cardDecoration,
+      child: Column(
+        children: [
+          const Text(
+            'مقدم الرعاية هذا لم يعد متاحًا لهذه الخدمة.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: AppColors.neutralDark),
+          ),
+          const SizedBox(height: 16),
+          _otherProviderButton(),
+        ],
+      ),
+    );
+  }
+
+  /// مكان اليوم والوقت أثناء التحميل أو عند فشله
+  Widget _slotsStatus() {
+    if (_loading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 32),
+        child: Center(
+          child: CircularProgressIndicator(color: AppColors.primary600),
+        ),
+      );
+    }
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: _cardDecoration,
+      child: Column(
+        children: [
+          const Text(
+            'تعذّر التحميل، حاول مرة أخرى',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: AppColors.neutralDark),
+          ),
+          const SizedBox(height: 16),
+          AppButton(text: 'إعادة المحاولة', onPressed: _retry),
+        ],
+      ),
+    );
+  }
+
   // ───────────────────────── العنوان ─────────────────────────
   Widget _addressSection() {
     return Column(
@@ -679,6 +819,40 @@ class _BookServiceScreenState extends State<BookServiceScreen> {
       children: [
         _sectionTitle('عنوان الزيارة'),
         const SizedBox(height: 8),
+        // المقدم لا يخدم محافظة هذا العنوان ← تنبيه، وزر "متابعة" معطّل
+        if (_outOfArea) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: AppColors.error50,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.error100),
+            ),
+            child: const Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.info_outline_rounded,
+                  size: 20,
+                  color: AppColors.error800,
+                ),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'مقدم الرعاية لا يخدم هذه المنطقة. اختر عنوانًا آخر أو مقدّمًا آخر.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.6,
+                      color: AppColors.error800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           decoration: _cardDecoration,
@@ -842,7 +1016,11 @@ class _BookServiceScreenState extends State<BookServiceScreen> {
 
   // ───────────────────────── الشريط السفلي ─────────────────────────
   Widget _bottomBar() {
-    final canContinue = _selectedDay != null && _selectedTime != null;
+    final canContinue =
+        _selectedDay != null &&
+        _selectedTime != null &&
+        !_outOfArea &&
+        !_unavailable;
 
     return Container(
       decoration: const BoxDecoration(
@@ -925,9 +1103,15 @@ class _BookServiceScreenState extends State<BookServiceScreen> {
             children: [
               _summaryCard(),
               const SizedBox(height: 16),
-              _daySection(),
-              const SizedBox(height: 16),
-              _timeSection(),
+              if (_loading || _failed)
+                _slotsStatus()
+              else if (_unavailable)
+                _unavailableBox()
+              else ...[
+                _daySection(),
+                const SizedBox(height: 16),
+                _timeSection(),
+              ],
               const SizedBox(height: 16),
               _addressSection(),
               _medicalHint(),

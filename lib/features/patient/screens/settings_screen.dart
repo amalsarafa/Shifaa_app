@@ -282,7 +282,10 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'هل أنت متأكد من حذف الحساب؟\nاكتب كلمة "حذف" للتأكيد.',
+                'سيتم إلغاء حجوزاتك المعلّقة والمؤكدة القادمة، وحذف عناوينك '
+                'وسجلك الطبي وبيانات حسابك نهائيًا.\n'
+                'تبقى الحجوزات السابقة وتقييماتك باسمك الأول والخدمة فقط.\n'
+                'اكتب كلمة "حذف" للتأكيد.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13,

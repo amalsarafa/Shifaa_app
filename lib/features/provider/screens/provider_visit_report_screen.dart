@@ -52,9 +52,13 @@ class _ProviderVisitReportScreenState extends State<ProviderVisitReportScreen> {
     return ['حقن عضلي', 'قياس الضغط', 'تغيير ضمادة', 'قياس السكر', 'أخرى'];
   }
 
+  // أثناء الإرسال (لمنع الضغط المزدوج)
+  bool _saving = false;
+
   Future<void> _save(String id) async {
-    // 🔥 لاحقاً: رفع التقرير إلى Firebase (ومسودة تُحفظ تلقائياً)
-    ProviderAppointmentRepository.saveReport(
+    // 🔥 لاحقاً: مسودة تُحفظ تلقائياً
+    setState(() => _saving = true);
+    final result = await ProviderAppointmentRepository.finishVisit(
       id,
       VisitReport(
         summary: _summary.text.trim(),
@@ -66,9 +70,22 @@ class _ProviderVisitReportScreenState extends State<ProviderVisitReportScreen> {
         recommendations: _reco.text.trim(),
         followUp: false,
         cashReceived: _cash,
-        writtenAt: 'اليوم',
       ),
     );
+    if (!mounted) return;
+    setState(() => _saving = false);
+
+    final error = ProviderAppointmentRepository.errorMessage(result);
+    if (error != null) {
+      // يبقى في الشاشة والتقرير كما هو، فيستطيع المحاولة مرة أخرى
+      await showProviderDialog(
+        context,
+        title: error.$1,
+        message: error.$2,
+        confirmText: 'حسناً',
+      );
+      return;
+    }
 
     await showProviderDialog(
       context,
@@ -323,145 +340,154 @@ class _ProviderVisitReportScreenState extends State<ProviderVisitReportScreen> {
       return const Scaffold(body: Center(child: Text('الموعد غير موجود')));
     }
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: AppColors.background,
-        body: SafeArea(
-          child: Column(
-            children: [
-              SizedBox(
-                height: 56,
-                child: Row(
-                  children: [
-                    IconButton(
-                      tooltip: 'رجوع',
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(
-                        Icons.arrow_back_ios_new,
-                        size: 20,
-                        color: AppColors.neutralDarkActive,
-                      ),
-                    ),
-                    const Expanded(
-                      child: Text(
-                        'تقرير الزيارة',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
+    // أثناء الحفظ لا نخرج من الشاشة (رجوع النظام)
+    return PopScope(
+      canPop: !_saving,
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          backgroundColor: AppColors.background,
+          body: SafeArea(
+            child: Column(
+              children: [
+                SizedBox(
+                  height: 56,
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'رجوع',
+                        onPressed: _saving
+                            ? null
+                            : () => Navigator.pop(context),
+                        icon: const Icon(
+                          Icons.arrow_back_ios_new,
+                          size: 20,
                           color: AppColors.neutralDarkActive,
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 48),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: ListView(
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                  children: [
-                    // بطاقة المريض المختصرة
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: AppColors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: _border),
+                      const Expanded(
+                        child: Text(
+                          'تقرير الزيارة',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.neutralDarkActive,
+                          ),
+                        ),
                       ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 48,
-                            height: 48,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: AppColors.primary50,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              a.patientName.trim().isEmpty
-                                  ? '?'
-                                  : a.patientName.trim()[0],
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.primary800,
+                      const SizedBox(width: 48),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: ListView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                    children: [
+                      // بطاقة المريض المختصرة
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: AppColors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: _border),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 48,
+                              height: 48,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: AppColors.primary50,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                a.patientName.trim().isEmpty
+                                    ? '?'
+                                    : a.patientName.trim()[0],
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.primary800,
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  a.patientName,
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppColors.neutralDarkActive,
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    a.patientName,
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.neutralDarkActive,
+                                    ),
                                   ),
-                                ),
-                                Text(
-                                  a.service,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.neutralDark,
+                                  Text(
+                                    a.service,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.neutralDark,
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      _field(
+                        'ملخص الزيارة',
+                        _summary,
+                        required: true,
+                        lines: 3,
+                        hint: 'اكتب ما تم في الزيارة',
+                      ),
+                      const SizedBox(height: 24),
+                      _sectionTitle('الإجراءات المنفذة'),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final o in _options(a.service))
+                            _procedureChip(o),
                         ],
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    _field(
-                      'ملخص الزيارة',
-                      _summary,
-                      required: true,
-                      lines: 3,
-                      hint: 'اكتب ما تم في الزيارة',
-                    ),
-                    const SizedBox(height: 24),
-                    _sectionTitle('الإجراءات المنفذة'),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final o in _options(a.service)) _procedureChip(o),
-                      ],
-                    ),
-                    const SizedBox(height: 24),
-                    _sectionTitle('القياسات الحيوية', sub: 'اختيارية'),
-                    _vitals(),
-                    const SizedBox(height: 24),
-                    _field(
-                      'توصيات وملاحظات',
-                      _reco,
-                      lines: 3,
-                      hint: 'نصائح أو متابعة مطلوبة',
-                    ),
-                    const SizedBox(height: 24),
-                    _sectionTitle('استلام المبلغ'),
-                    _cashCard(a.price),
-                  ],
+                      const SizedBox(height: 24),
+                      _sectionTitle('القياسات الحيوية', sub: 'اختيارية'),
+                      _vitals(),
+                      const SizedBox(height: 24),
+                      _field(
+                        'توصيات وملاحظات',
+                        _reco,
+                        lines: 3,
+                        hint: 'نصائح أو متابعة مطلوبة',
+                      ),
+                      const SizedBox(height: 24),
+                      _sectionTitle('استلام المبلغ'),
+                      _cashCard(a.price),
+                    ],
+                  ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: AppButton(
-                  text: 'حفظ التقرير وإنهاء الزيارة',
-                  onPressed: _canSave ? () => _save(id) : null,
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: AppButton(
+                    text: _saving
+                        ? 'جارٍ الحفظ...'
+                        : 'حفظ التقرير وإنهاء الزيارة',
+                    onPressed: _canSave && !_saving ? () => _save(id) : null,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

@@ -126,6 +126,9 @@ class MedicalRecordRepository {
   static final ValueNotifier<MedicalRecord> current =
       ValueNotifier<MedicalRecord>(const MedicalRecord());
 
+  /// هل قُرئ السجل من Firestore في هذه الجلسة؟ (الحجز يتأكد منه قبل الإرسال)
+  static bool loaded = false;
+
   static DocumentReference<Map<String, dynamic>> _doc(String uid) =>
       FirebaseFirestore.instance
           .collection('users')
@@ -141,6 +144,7 @@ class MedicalRecordRepository {
     final data = snap.data();
     current.value =
         data == null ? const MedicalRecord() : MedicalRecord.fromMap(data);
+    loaded = true;
   }
 
   /// Firestore أولًا، والمحلي بعد النجاح فقط. الخطأ يصل للمستدعي
@@ -155,5 +159,8 @@ class MedicalRecordRepository {
   }
 
   /// عند تسجيل الخروج أو حذف الحساب
-  static void reset() => current.value = const MedicalRecord();
+  static void reset() {
+    current.value = const MedicalRecord();
+    loaded = false;
+  }
 }

@@ -2,12 +2,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:my_first_app/core/theme/app_colors.dart';
+import 'package:my_first_app/core/widgets/notifications_view.dart';
+import 'package:my_first_app/features/patient/screens/bookings_screen.dart';
 import 'package:my_first_app/features/patient/screens/categories_screen.dart';
 import 'package:my_first_app/features/patient/screens/provider_profile_screen.dart';
 import 'package:my_first_app/features/patient/screens/service_details_screen.dart';
 import 'package:my_first_app/features/patient/services/appointment_model.dart';
 import 'package:my_first_app/features/patient/services/appointment_repository.dart';
 import 'package:my_first_app/features/patient/services/patient_repository.dart';
+import 'package:my_first_app/features/patient/services/providers_repository.dart';
 import 'package:my_first_app/features/patient/widgets/app_button.dart';
 import 'package:my_first_app/features/patient/widgets/appointment_card.dart';
 import 'package:my_first_app/features/patient/widgets/cancel_booking_dialog.dart';
@@ -33,13 +36,82 @@ class _HomeScreenState extends State<HomeScreen>
 
   final _searchCtrl = TextEditingController();
 
+  // أثناء تنفيذ إلغاء الطلب يتعطل الزر
+  bool _canceling = false;
+
   // حوار تأكيد الزيارة يُفتح تلقائياً مرة واحدة فقط بكل جلسة
   static bool _visitPromptShown = false;
+
+  // مقدمو الرعاية الحقيقيون (بدون تكرار)، وأثناء التحميل أو فشله تبقى فارغة
+  List<ProviderProfileArgs> _realProviders = const [];
+
+  // محافظة العنوان الافتراضي التي حُمّل عليها المقدمون (null = لم يُحمَّل بعد)
+  String? _loadedAreaId;
+
+  // رقم آخر تحميل، حتى لا تكتب نتيجة تحميل قديم فوق الأحدث
+  int _loadSeq = 0;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _promptVisit());
+    PatientRepository.current.addListener(_onPatientChanged);
+    _onPatientChanged();
+  }
+
+  String get _areaId {
+    final patient = PatientRepository.current.value;
+    return patient.hasAddress ? patient.address.areaId : '';
+  }
+
+  /// يعيد التحميل فقط إذا تغيّرت محافظة العنوان الافتراضي
+  void _onPatientChanged() {
+    final areaId = _areaId;
+    if (areaId == _loadedAreaId) return;
+    _loadedAreaId = areaId;
+    _loadProviders(areaId);
+  }
+
+  /// يجلب مقدمي كل خدمة (استعلام لكل خدمة) ويحذف التكرار بالـ id
+  Future<void> _loadProviders(String areaId) async {
+    final seq = ++_loadSeq;
+    final entries = [
+      for (final c in CategoriesScreen.categories)
+        for (final s in c.category.services) (category: c, service: s),
+    ];
+
+    try {
+      final lists = await Future.wait(
+        entries.map(
+          (e) => ProvidersRepository.forService(e.service.title, areaId: areaId),
+        ),
+      );
+      if (!mounted || seq != _loadSeq) return;
+
+      final seen = <String>{};
+      final result = <ProviderProfileArgs>[];
+      for (var i = 0; i < entries.length; i++) {
+        for (final p in lists[i]) {
+          if (seen.add(p.id)) {
+            result.add(
+              ProviderProfileArgs(
+                provider: p,
+                service: entries[i].service,
+                categoryTitle: entries[i].category.title,
+                serviceSelected: false,
+              ),
+            );
+          }
+        }
+      }
+      setState(() => _realProviders = result);
+    } catch (e) {
+      debugPrint('home providers error: $e');
+      if (!mounted || seq != _loadSeq) return;
+      // عند الفشل يختفي القسم، ونسمح بإعادة المحاولة عند تغيّر بيانات المريض
+      _loadedAreaId = null;
+      setState(() => _realProviders = const []);
+    }
   }
 
   void _promptVisit() {
@@ -54,12 +126,21 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void dispose() {
+    PatientRepository.current.removeListener(_onPatientChanged);
     _searchCtrl.dispose();
     super.dispose();
   }
 
   // ───────────────────────── البيانات ─────────────────────────
   void _goToTab(int index) => widget.onGoToTab?.call(index);
+
+  /// الإشعارات ترجع بمعرّف الحجز عند الضغط على إشعار له حجز ← «حجوزاتي»
+  Future<void> _openNotifications() async {
+    final id = await Navigator.pushNamed<String?>(context, 'Notifications');
+    if (id == null || !mounted) return;
+    BookingsScreen.focusBooking.value = id;
+    _goToTab(2);
+  }
 
   String get _greeting =>
       DateTime.now().hour < 12 ? 'صباح الخير' : 'مساء الخير';
@@ -69,26 +150,9 @@ class _HomeScreenState extends State<HomeScreen>
     return n.isEmpty ? '?' : n[0];
   }
 
-  /// كل مقدمي الرعاية بدون تكرار، مرتبين من الأعلى تقييماً
+  /// كل مقدمي الرعاية الحقيقيين بدون تكرار، مرتبين من الأعلى تقييماً
   List<ProviderProfileArgs> _providers() {
-    final seen = <String>{};
-    final result = <ProviderProfileArgs>[];
-    for (final c in CategoriesScreen.categories) {
-      for (final s in c.category.services) {
-        for (final p in s.providers) {
-          if (seen.add(p.name)) {
-            result.add(
-              ProviderProfileArgs(
-                provider: p,
-                service: s,
-                categoryTitle: c.title,
-                serviceSelected: false,
-              ),
-            );
-          }
-        }
-      }
-    }
+    final result = [..._realProviders];
     result.sort((a, b) => b.provider.rating.compareTo(a.provider.rating));
     return result;
   }
@@ -176,16 +240,17 @@ class _HomeScreenState extends State<HomeScreen>
                 ),
               ),
               const SizedBox(width: 8),
-              Material(
-                color: AppColors.primary600,
-                shape: const CircleBorder(),
-                child: IconButton(
-                  tooltip: 'الإشعارات',
-                  onPressed: () =>
-                      Navigator.pushNamed(context, 'Notifications'),
-                  icon: const Icon(
-                    Icons.notifications_none_rounded,
-                    color: AppColors.white,
+              NotificationBadge(
+                child: Material(
+                  color: AppColors.primary600,
+                  shape: const CircleBorder(),
+                  child: IconButton(
+                    tooltip: 'الإشعارات',
+                    onPressed: _openNotifications,
+                    icon: const Icon(
+                      Icons.notifications_none_rounded,
+                      color: AppColors.white,
+                    ),
                   ),
                 ),
               ),
@@ -345,24 +410,51 @@ class _HomeScreenState extends State<HomeScreen>
                 appointment: next,
                 margin: EdgeInsets.zero,
                 onTap: () => _goToTab(_bookingsTab),
-                footer: next.status == AppointmentStatus.pending
-                    ? AppButton(
-                        height: 44,
-                        fontSize: 13,
-                        text: 'إلغاء الطلب',
-                        backgroundColor: AppColors.white,
-                        foregroundColor: AppColors.error700,
-                        borderColor: AppColors.error100,
-                        onPressed: () async {
-                          if (!await showCancelBookingDialog(context)) return;
-                          AppointmentRepository.cancel(next.id);
-                        },
-                      )
-                    : null,
+                footer: _nextFooter(next),
               ),
           ],
         );
       },
+    );
+  }
+
+  /// أزرار بطاقة "حجزك القادم":
+  /// - معلّق: "إلغاء الطلب"
+  /// - مؤكد: "إلغاء الحجز" حتى ساعتين قبل الموعد، وبعدها "للإلغاء تواصل مع الدعم"
+  Widget? _nextFooter(Appointment next) {
+    final confirmed = next.status == AppointmentStatus.confirmed;
+    if (!confirmed && next.status != AppointmentStatus.pending) return null;
+
+    if (confirmed && !AppointmentRepository.canCancel(next)) {
+      return AppButton(
+        height: 44,
+        fontSize: 13,
+        text: 'للإلغاء تواصل مع الدعم',
+        backgroundColor: AppColors.white,
+        foregroundColor: AppColors.primary800,
+        borderColor: AppColors.primary200,
+        onPressed: () => Navigator.pushNamed(context, 'Help'),
+      );
+    }
+
+    final label = confirmed ? 'إلغاء الحجز' : 'إلغاء الطلب';
+    return AppButton(
+      height: 44,
+      fontSize: 13,
+      text: _canceling ? 'جارٍ الإلغاء...' : label,
+      backgroundColor: AppColors.white,
+      foregroundColor: AppColors.error700,
+      borderColor: AppColors.error100,
+      // نفس مسار الإلغاء في "حجوزاتي" (Firestore)
+      onPressed: _canceling
+          ? null
+          : () => cancelBookingWithConfirm(
+              context,
+              next,
+              onBusy: (busy) {
+                if (mounted) setState(() => _canceling = busy);
+              },
+            ),
     );
   }
 
@@ -608,7 +700,11 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Widget _providersSection() {
-    final providers = _providers().take(5).toList();
+    // فقط من لديه تقييم واحد على الأقل (المقدم الجديد لا يدخل هنا)
+    final providers = _providers()
+        .where((a) => a.provider.reviewsCount > 0)
+        .take(5)
+        .toList();
     if (providers.isEmpty) return const SizedBox.shrink();
 
     return Column(

@@ -48,6 +48,7 @@ import 'package:my_first_app/features/provider/screens/provider_schedule_screen.
 import 'package:my_first_app/features/provider/screens/provider_services_screen.dart';
 import 'package:my_first_app/features/provider/screens/provider_settings_screen.dart';
 import 'package:my_first_app/features/provider/screens/provider_shell.dart';
+import 'package:my_first_app/features/admin/screens/admin_shell.dart';
 import 'package:my_first_app/features/provider/screens/provider_terms_screen.dart';
 import 'package:my_first_app/features/provider/screens/provider_visit_report_screen.dart';
 
@@ -92,6 +93,9 @@ class AppRoutes {
 
     // provider
     "ProviderHome": (context) => const ProviderShell(),
+
+    // admin: تطبيق المشرف
+    "AdminHome": (context) => const AdminShell(),
     "ProviderHomeScreen": (context) => const ProviderHomeScreen(),
     "ProviderAppointments": (context) => const ProviderAppointmentsScreen(),
     "ProviderPatients": (context) => const ProviderPatientsScreen(),

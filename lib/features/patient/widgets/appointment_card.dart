@@ -140,6 +140,16 @@ class AppointmentCard extends StatelessWidget {
         AppColors.error50,
         AppColors.error800,
       ),
+      AppointmentStatus.expired => (
+        'منتهي',
+        AppColors.neutralLight,
+        AppColors.neutralDarkActive,
+      ),
+      AppointmentStatus.canceledByProvider => (
+        'ألغاه مقدم الرعاية',
+        AppColors.error50,
+        AppColors.error800,
+      ),
     };
 
     return Container(
@@ -218,8 +228,8 @@ class AppointmentCard extends StatelessWidget {
     final a = appointment;
     final confirmed = a.status == AppointmentStatus.confirmed;
     final phone = a.provider.phone.trim();
-    final bottom = footer ??
-        (confirmed && phone.isNotEmpty ? _phoneBox(phone) : null);
+    // رقم التواصل للحجز المؤكد، ثم أزرار البطاقة (إن وُجدت) تحته
+    final showPhone = confirmed && phone.isNotEmpty;
 
     final card = Container(
       margin: margin,
@@ -289,7 +299,11 @@ class AppointmentCard extends StatelessWidget {
               ),
             ],
           ),
-          if (bottom != null) ...[const SizedBox(height: 16), bottom],
+          if (showPhone) ...[const SizedBox(height: 16), _phoneBox(phone)],
+          if (footer != null) ...[
+            SizedBox(height: showPhone ? 8 : 16),
+            footer!,
+          ],
         ],
       ),
     );

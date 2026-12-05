@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'package:firebase_core/firebase_core.dart' show FirebaseException;
 
+import 'package:my_first_app/core/services/notifications_repository.dart';
 import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/features/auth/screens/provider_pending_screen.dart';
 import 'package:my_first_app/features/auth/services/auth_role_repository.dart';
@@ -10,7 +11,9 @@ import 'package:my_first_app/features/provider/screens/provider_appointments_scr
 import 'package:my_first_app/features/provider/screens/provider_home_screen.dart';
 import 'package:my_first_app/features/provider/screens/provider_patients_screen.dart';
 import 'package:my_first_app/features/provider/screens/provider_profile_screen.dart';
+import 'package:my_first_app/features/provider/services/provider_appointment_model.dart';
 import 'package:my_first_app/features/provider/services/provider_profile_repository.dart';
+import 'package:my_first_app/features/provider/services/provider_reviews_repository.dart';
 import 'package:my_first_app/features/provider/widgets/app_button.dart';
 import 'package:my_first_app/features/provider/widgets/bottom_nav_bar.dart';
 
@@ -39,6 +42,12 @@ class _ProviderShellState extends State<ProviderShell> {
     try {
       await AuthRoleRepository.ensureProviderAccount();
       await ProviderProfileRepository.load();
+      // حجوزات المقدم: استماع حتى الخروج أو حذف الحساب
+      await ProviderAppointmentRepository.start();
+      // ملخص تقييماتي (المعدّل والعدد): استماع لمستندي
+      await ProviderReviewsRepository.start();
+      // إشعاراتي داخل التطبيق: استماع حتى الخروج أو حذف الحساب
+      await NotificationsRepository.start();
       if (mounted) setState(() => _loaded = true);
     } catch (e) {
       debugPrint('provider load error: $e');

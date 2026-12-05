@@ -1,11 +1,20 @@
 // lib/features/patient/widgets/cancel_booking_dialog.dart
-// حوار تأكيد إلغاء الطلب، مشترك بين "حجوزاتي" و"الرئيسية"
+// حوار تأكيد الإلغاء وتنفيذه، مشترك بين "حجوزاتي" و"الرئيسية"
 import 'package:flutter/material.dart';
 import 'package:my_first_app/core/theme/app_colors.dart';
+import 'package:my_first_app/features/patient/services/appointment_model.dart';
+import 'package:my_first_app/features/patient/services/appointment_repository.dart';
 import 'package:my_first_app/features/patient/widgets/app_button.dart';
+import 'package:my_first_app/features/provider/widgets/provider_dialog.dart';
 
-/// يرجع true إذا أكّد المريض الإلغاء
-Future<bool> showCancelBookingDialog(BuildContext context) async {
+/// يرجع true إذا أكّد المريض الإلغاء.
+/// [booking] = true لحجز مؤكد ("الحجز")، وإلا لطلب معلّق ("الطلب")
+Future<bool> showCancelBookingDialog(
+  BuildContext context, {
+  bool booking = false,
+}) async {
+  final word = booking ? 'الحجز' : 'الطلب';
+
   Widget button({
     required String label,
     required VoidCallback onPressed,
@@ -40,10 +49,10 @@ Future<bool> showCancelBookingDialog(BuildContext context) async {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
-                'هل أنت متأكد من إلغاء الطلب؟',
+              Text(
+                'هل أنت متأكد من إلغاء $word؟',
                 textAlign: TextAlign.center,
-                style: TextStyle(
+                style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
                   color: AppColors.neutralDarkActive,
@@ -55,7 +64,7 @@ Future<bool> showCancelBookingDialog(BuildContext context) async {
                 children: [
                   Expanded(
                     child: button(
-                      label: 'نعم، إلغاء الطلب',
+                      label: 'نعم، إلغاء $word',
                       background: AppColors.error700,
                       foreground: AppColors.white,
                       onPressed: () => Navigator.pop(dialogContext, true),
@@ -80,4 +89,40 @@ Future<bool> showCancelBookingDialog(BuildContext context) async {
     ),
   );
   return confirmed == true;
+}
+
+/// يسأل المريض، ثم يلغي في Firestore ويعرض رسالة الخطأ إن فشل.
+/// [onBusy] يُستدعى بـ true قبل الكتابة وبـ false بعدها (لتعطيل الأزرار).
+/// يرجع true عند نجاح الإلغاء فقط
+Future<bool> cancelBookingWithConfirm(
+  BuildContext context,
+  Appointment a, {
+  required ValueChanged<bool> onBusy,
+}) async {
+  final booking = a.status == AppointmentStatus.confirmed;
+  if (!await showCancelBookingDialog(context, booking: booking)) return false;
+  if (!context.mounted) return false;
+
+  onBusy(true);
+  final result = await AppointmentRepository.cancelBooking(a);
+  onBusy(false);
+  if (result == CancelResult.ok) return true;
+  if (!context.mounted) return false;
+
+  final title = booking ? 'تعذّر إلغاء الحجز' : 'تعذّر إلغاء الطلب';
+  final message = switch (result) {
+    CancelResult.notAllowed =>
+      booking
+          ? 'لم يعد بالإمكان إلغاء هذا الحجز من التطبيق. تواصل مع الدعم.'
+          : 'انتهت مهلة هذا الطلب.',
+    CancelResult.offline => 'تعذّر الاتصال بالإنترنت، تحقق منه وحاول مرة أخرى',
+    _ => 'تعذّر تنفيذ الطلب، حاول مرة أخرى',
+  };
+  await showProviderDialog(
+    context,
+    title: title,
+    message: message,
+    confirmText: 'حسناً',
+  );
+  return false;
 }

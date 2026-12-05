@@ -274,7 +274,11 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'سيُحذف حسابك وكل بياناتك بشكل نهائي.\nكتابة كلمة "حذف" للتأكيد.',
+                'سيتم رفض الطلبات المعلّقة تلقائيًا، وحذف الملف الشخصي '
+                'وبيانات الحساب نهائيًا.\n'
+                'تبقى التقييمات والحجوزات السابقة.\n'
+                'لا يمكن الحذف مع وجود مواعيد مؤكدة قادمة.\n'
+                'كتابة كلمة "حذف" للتأكيد.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13,

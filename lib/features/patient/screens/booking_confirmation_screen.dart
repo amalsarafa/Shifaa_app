@@ -5,6 +5,7 @@ import 'package:my_first_app/core/widgets/success_check.dart';
 import 'package:my_first_app/features/patient/screens/book_service_screen.dart'; // BookingDraft
 import 'package:my_first_app/features/patient/services/appointment_repository.dart';
 import 'package:my_first_app/features/patient/widgets/app_button.dart';
+import 'package:my_first_app/features/provider/widgets/provider_dialog.dart';
 
 class BookingConfirmationScreen extends StatefulWidget {
   const BookingConfirmationScreen({super.key});
@@ -73,27 +74,65 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
   }
 
   // ───────────────────────── الإرسال ─────────────────────────
-    Future<void> _send(BookingDraft draft) async {
+  Future<void> _send(BookingDraft draft) async {
+    if (_sending) return; // منع الضغط المزدوج
     setState(() => _sending = true);
 
-    // TODO: هنا لاحقاً إنشاء الحجز في Firebase (مع Transaction).
-    // حالياً انتظار وهمي لمحاكاة الإرسال.
-    await Future.delayed(const Duration(seconds: 1));
+    try {
+      // احتياط: مقدم بلا id لا يُكتب له حجز
+      if (draft.provider.id.isEmpty) throw StateError('provider without id');
 
-    AppointmentRepository.add(
-      provider: draft.provider,
-      service: draft.service,
-      categoryTitle: draft.categoryTitle,
-      date: draft.date,
-      time: draft.time,
-      address: draft.address,
-      notes: draft.notes,
-    );
+      await AppointmentRepository.createBooking(
+        provider: draft.provider,
+        service: draft.service,
+        categoryTitle: draft.categoryTitle,
+        date: draft.date,
+        time: draft.time,
+        address: draft.address,
+        notes: draft.notes,
+      );
+    } on SlotTakenException {
+      // القواعد رفضت الأقفال: الموعد حُجز أو لم يعد متاحًا
+      if (!mounted) return;
+      setState(() => _sending = false);
+      await showProviderDialog(
+        context,
+        title: 'الموعد غير متاح',
+        message: 'هذا الموعد لم يعد متاحًا، يُرجى اختيار موعد آخر',
+        confirmText: 'اختيار موعد آخر',
+      );
+      if (!mounted) return;
+      Navigator.pop(context, BookingResult.slotTaken);
+      return;
+    } on BookingOfflineException {
+      // لم يُكتب شيء: تبقى في شاشة التأكيد ويرجع الزر يشتغل
+      if (!mounted) return;
+      setState(() => _sending = false);
+      await showProviderDialog(
+        context,
+        title: 'لا يوجد اتصال',
+        message: 'تعذّر الاتصال بالإنترنت، تحقق منه وحاول مرة أخرى',
+        confirmText: 'حسنًا',
+      );
+      return;
+    } catch (e) {
+      debugPrint('send booking error: $e');
+      if (!mounted) return;
+      setState(() => _sending = false);
+      await showProviderDialog(
+        context,
+        title: 'تعذّر إرسال الطلب',
+        message: 'تعذّر إرسال الطلب، حاول مرة أخرى',
+        confirmText: 'حسنًا',
+      );
+      return;
+    }
 
     if (!mounted) return;
     setState(() => _sending = false);
     await _showSuccess(draft);
   }
+
   Future<void> _showSuccess(BookingDraft draft) {
     return showModalBottomSheet<void>(
       context: context,

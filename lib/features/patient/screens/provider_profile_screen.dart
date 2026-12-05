@@ -5,6 +5,7 @@ import 'package:my_first_app/features/patient/widgets/app_button.dart';
 import 'package:my_first_app/features/patient/screens/categories_screen.dart';
 import 'package:my_first_app/features/patient/services/medical_record_repository.dart';
 import 'package:my_first_app/features/patient/services/patient_repository.dart';
+import 'package:my_first_app/features/patient/services/providers_repository.dart';
 import 'package:my_first_app/features/provider/widgets/provider_dialog.dart';
 
 class ProviderProfileArgs {
@@ -38,6 +39,38 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen> {
 
   bool _aboutExpanded = false;
   bool _showAllReviews = false;
+
+  // التقييمات من providers/{id}/reviews: null = قيد التحميل
+  List<ProviderReview>? _reviews;
+  bool _reviewsFailed = false;
+  String? _reviewsFor; // المقدم الذي حُمّلت تقييماته (تحميل مرة واحدة)
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final args =
+        ModalRoute.of(context)?.settings.arguments as ProviderProfileArgs?;
+    final id = args?.provider.id ?? '';
+    if (id.isEmpty || id == _reviewsFor) return;
+    _reviewsFor = id;
+    _loadReviews(id);
+  }
+
+  /// يُستدعى مرة واحدة لكل مقدم (القيم الابتدائية: قيد التحميل)
+  Future<void> _loadReviews(String id) async {
+    try {
+      final list = await ProvidersRepository.reviewsOf(id);
+      if (!mounted || id != _reviewsFor) return;
+      setState(() => _reviews = list);
+    } catch (e) {
+      debugPrint('provider reviews error: $e');
+      if (!mounted || id != _reviewsFor) return;
+      setState(() {
+        _reviews = const [];
+        _reviewsFailed = true;
+      });
+    }
+  }
 
   // ───────────────────────── مساعدات ─────────────────────────
   String _initial(String name) {
@@ -249,10 +282,11 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // مقدم بلا تقييمات: "جديد" بدل نجمة مضللة
             _statItem(
-              value: '${p.rating}',
+              value: p.reviewsCount > 0 ? '${p.rating}' : 'جديد',
               label: reviewsLabel,
-              withStar: true,
+              withStar: p.reviewsCount > 0,
             ),
             const VerticalDivider(width: 1, thickness: 1, color: _border),
             _statItem(value: _yearsLabel(p.yearsExp), label: 'الخبرة'),
@@ -432,26 +466,37 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            '“${r.comment}”',
-            style: const TextStyle(
-              fontSize: 13,
-              height: 1.6,
-              color: AppColors.neutralDark,
+          // التعليق اختياري
+          if (r.comment.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              '“${r.comment}”',
+              style: const TextStyle(
+                fontSize: 13,
+                height: 1.6,
+                color: AppColors.neutralDark,
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
   }
 
   Widget _reviewsSection(CareProvider p) {
-    final reviews = p.reviews;
+    final reviews = _reviews ?? const <ProviderReview>[];
     final visible = _showAllReviews
         ? reviews
         : reviews.take(_previewReviews).toList();
     final total = p.reviewsCount > 0 ? p.reviewsCount : reviews.length;
+    // رسالة بدل القائمة: قيد التحميل، أو فشل، أو لا يوجد تقييمات
+    final String? note = _reviews == null
+        ? 'جارٍ تحميل التقييمات...'
+        : _reviewsFailed
+        ? 'تعذّر تحميل التقييمات، حاول مرة أخرى لاحقًا.'
+        : reviews.isEmpty
+        ? 'لا توجد تقييمات بعد.'
+        : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -467,7 +512,7 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen> {
           ],
         ),
         const SizedBox(height: 8),
-        if (reviews.isEmpty)
+        if (note != null)
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(16),
@@ -476,9 +521,12 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen> {
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: _border),
             ),
-            child: const Text(
-              'لا توجد تقييمات بعد.',
-              style: TextStyle(fontSize: 13, color: AppColors.neutralDark),
+            child: Text(
+              note,
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppColors.neutralDark,
+              ),
             ),
           )
         else
@@ -518,11 +566,13 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen> {
   }
 
   /// كل الخدمات التي يقدمها مقدم الرعاية، مع اسم القسم
+  /// (من حقل services في مستنده، مطابقة بعنوان الخدمة)
   List<ProviderProfileArgs> _providerServices(CareProvider p) {
+    final titles = ProvidersRepository.servicesOf(p.id);
     final result = <ProviderProfileArgs>[];
     for (final c in CategoriesScreen.categories) {
       for (final s in c.category.services) {
-        if (s.providers.any((x) => x.name == p.name)) {
+        if (titles.contains(s.title)) {
           result.add(
             ProviderProfileArgs(provider: p, service: s, categoryTitle: c.title),
           );

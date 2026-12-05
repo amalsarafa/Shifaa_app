@@ -90,7 +90,7 @@ class ProviderReview {
 }
 
 /// بيانات مقدّم الرعاية: الشخصية والمؤهلات والخدمات وأوقات العمل من Firestore
-/// (load)، والتقييمات وهمية حاليًا 🔥 لاحقاً: من Firebase
+/// (load). التقييمات في ProviderReviewsRepository
 class ProviderProfileRepository {
   ProviderProfileRepository._();
 
@@ -388,67 +388,4 @@ class ProviderProfileRepository {
     ProviderProfileRepository.governorateId = governorateId;
     scheduleSaved = true;
   }
-
-  // التقييمات
-  // عدد التقييمات لكل نجمة (5 ← 1). 🔥 لاحقاً: مجاميع محسوبة في Firebase
-  static const Map<int, int> ratingCounts = {5: 135, 4: 10, 3: 2, 2: 1, 1: 0};
-
-  static int get reviewsCount =>
-      ratingCounts.values.fold(0, (sum, c) => sum + c);
-
-  static double get averageRating {
-    final total = reviewsCount;
-    if (total == 0) return 0;
-    final points = ratingCounts.entries.fold<int>(
-      0,
-      (sum, e) => sum + e.key * e.value,
-    );
-    return points / total;
-  }
-
-  /// آخر التقييمات (الأحدث أولاً)
-  static const List<ProviderReview> reviews = [
-    ProviderReview(
-      name: 'سارة م.',
-      when: 'قبل يومين',
-      service: 'الحقن',
-      rating: 5,
-      comment: 'كانت الممرضة لطيفة ومحترفة جدًا مع والدتي بعد العملية. التزمت بالموعد وكانت مطمئنة ودقيقة.',
-    ),
-    ProviderReview(
-      name: 'أحمد ك.',
-      when: 'قبل أسبوع',
-      service: 'رعاية كبار السن',
-      rating: 5,
-      comment: 'خدمة ممتازة، شرحت لي كل خطوة وكانت سريعة ومرتبة.',
-    ),
-    ProviderReview(
-      name: 'منى ي.',
-      when: 'قبل أسبوعين',
-      service: 'العناية بالجروح',
-      rating: 5,
-      comment: 'تعاملت مع الجرح بعناية كبيرة وأعطتنا تعليمات واضحة للمتابعة.',
-    ),
-    ProviderReview(
-      name: 'خالد ع.',
-      when: 'قبل 3 أسابيع',
-      service: 'الحقن',
-      rating: 4,
-      comment: 'التزمت بالموعد والخدمة جيدة، تأخرت قليلًا في الوصول.',
-    ),
-    ProviderReview(
-      name: 'ليلى ح.',
-      when: 'قبل شهر',
-      service: 'رعاية كبار السن',
-      rating: 5,
-      comment: 'صبورة جدًا مع جدي وتعاملت معه باحترام. أنصح بها.',
-    ),
-    ProviderReview(
-      name: 'يوسف ن.',
-      when: 'قبل شهرين',
-      service: 'العناية بالجروح',
-      rating: 5,
-      comment: 'مهنية وهادئة، وتغيير الضماد كان بدون ألم يذكر.',
-    ),
-  ];
 }

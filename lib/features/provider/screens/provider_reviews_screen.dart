@@ -1,8 +1,11 @@
 // lib/features/provider/screens/provider_reviews_screen.dart
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' show DocumentSnapshot;
 import 'package:my_first_app/core/theme/app_colors.dart';
 import 'package:my_first_app/features/provider/services/provider_profile_repository.dart';
+import 'package:my_first_app/features/provider/services/provider_reviews_repository.dart';
 import 'package:my_first_app/features/provider/widgets/app_button.dart';
+import 'package:my_first_app/features/provider/widgets/provider_dialog.dart';
 import 'package:my_first_app/features/provider/widgets/provider_sub_scaffold.dart';
 
 class ProviderReviewsScreen extends StatefulWidget {
@@ -15,14 +18,99 @@ class ProviderReviewsScreen extends StatefulWidget {
 class _ProviderReviewsScreenState extends State<ProviderReviewsScreen> {
   static const List<String> _filters = ['الكل', '5 نجوم', '4 نجوم', '3 فأقل'];
 
-  // عدد التقييمات في كل دفعة
-  static const int _pageSize = 5;
-
   int _filter = 0;
-  int _shown = _pageSize;
 
+  // التقييمات المحمّلة من Firestore (دفعة بعد دفعة)
+  final List<ProviderReview> _items = [];
+  DocumentSnapshot<Map<String, dynamic>>? _last;
+  bool _hasMore = false;
+  bool _loading = true; // الدفعة الأولى
+  bool _loadingMore = false; // "عرض المزيد"
+  bool _failed = false;
+
+  // عدد التقييمات لكل نجمة (null = لم يُحمّل)
+  Map<int, int>? _counts;
+
+  // يمنع نتيجة تحميل قديم من الكتابة فوق تحميل أحدث
+  int _seq = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFirst();
+    // تقييم جديد أو معدّل: نعيد التحميل من البداية
+    ProviderReviewsRepository.summary.addListener(_loadFirst);
+  }
+
+  @override
+  void dispose() {
+    ProviderReviewsRepository.summary.removeListener(_loadFirst);
+    super.dispose();
+  }
+
+  /// الدفعة الأولى وتوزيع النجوم
+  Future<void> _loadFirst() async {
+    final seq = ++_seq;
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    try {
+      final results = await Future.wait([
+        ProviderReviewsRepository.loadPage(),
+        ProviderReviewsRepository.starCounts(),
+      ]);
+      if (!mounted || seq != _seq) return;
+      final page = results[0] as ReviewsPage;
+      setState(() {
+        _items
+          ..clear()
+          ..addAll(page.items);
+        _last = page.last;
+        _hasMore = page.hasMore;
+        _counts = results[1] as Map<int, int>;
+        _loading = false;
+      });
+    } catch (e) {
+      debugPrint('provider reviews load error: $e');
+      if (!mounted || seq != _seq) return;
+      setState(() {
+        _loading = false;
+        _failed = true;
+      });
+    }
+  }
+
+  /// الدفعة التالية من Firestore
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_hasMore) return;
+    final seq = _seq;
+    setState(() => _loadingMore = true);
+    try {
+      final page = await ProviderReviewsRepository.loadPage(after: _last);
+      if (!mounted || seq != _seq) return;
+      setState(() {
+        _items.addAll(page.items);
+        _last = page.last;
+        _hasMore = page.hasMore;
+        _loadingMore = false;
+      });
+    } catch (e) {
+      debugPrint('provider reviews more error: $e');
+      if (!mounted) return;
+      setState(() => _loadingMore = false);
+      await showProviderDialog(
+        context,
+        title: 'تعذّر التحميل',
+        message: 'تعذّر تحميل المزيد من التقييمات. تأكد من الاتصال وحاول مرة أخرى.',
+        confirmText: 'حسناً',
+      );
+    }
+  }
+
+  /// الفلتر على التقييمات المحمّلة (بدون فهرس مركّب في Firestore)
   List<ProviderReview> get _visible {
-    const all = ProviderProfileRepository.reviews;
+    final all = _items;
     switch (_filter) {
       case 1:
         return all.where((r) => r.rating == 5).toList();
@@ -51,7 +139,7 @@ class _ProviderReviewsScreenState extends State<ProviderReviewsScreen> {
   }
 
   Widget _barRow(int stars, int count, int total) {
-    final fraction = total == 0 ? 0.0 : count / total;
+    final fraction = total == 0 ? 0.0 : (count / total).clamp(0.0, 1.0);
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -100,10 +188,11 @@ class _ProviderReviewsScreenState extends State<ProviderReviewsScreen> {
     );
   }
 
-  Widget _summaryCard() {
-    final total = ProviderProfileRepository.reviewsCount;
-    final avg = ProviderProfileRepository.averageRating;
-    const counts = ProviderProfileRepository.ratingCounts;
+  Widget _summaryCard(RatingSummary s) {
+    // المعدّل والعدد من مستند المقدم، والتوزيع من عدّ التقييمات
+    final total = s.count;
+    final avg = s.average;
+    final counts = _counts ?? const <int, int>{};
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -113,7 +202,8 @@ class _ProviderReviewsScreenState extends State<ProviderReviewsScreen> {
           Column(
             children: [
               Text(
-                avg.toStringAsFixed(1),
+                // بدون تقييمات: "—" بدل "0.0"
+                total > 0 ? avg.toStringAsFixed(1) : '—',
                 style: const TextStyle(
                   fontSize: 36,
                   fontWeight: FontWeight.bold,
@@ -155,10 +245,7 @@ class _ProviderReviewsScreenState extends State<ProviderReviewsScreen> {
             ProviderChoiceChip(
               label: _filters[i],
               selected: _filter == i,
-              onTap: () => setState(() {
-                _filter = i;
-                _shown = _pageSize; // كل فلتر يبدأ من أول دفعة
-              }),
+              onTap: () => setState(() => _filter = i),
             ),
           ],
         ],
@@ -207,7 +294,10 @@ class _ProviderReviewsScreenState extends State<ProviderReviewsScreen> {
                       ),
                     ),
                     Text(
-                      '${r.when} · ${r.service}',
+                      [
+                        r.when,
+                        r.service,
+                      ].where((s) => s.isNotEmpty).join(' · '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -231,29 +321,63 @@ class _ProviderReviewsScreenState extends State<ProviderReviewsScreen> {
               const Icon(Icons.star_rounded, size: 18, color: AppColors.star),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            r.comment,
-            style: const TextStyle(
-              fontSize: 13,
-              height: 1.8,
-              color: AppColors.neutralDarkActive,
+          // التعليق اختياري
+          if (r.comment.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              r.comment,
+              style: const TextStyle(
+                fontSize: 13,
+                height: 1.8,
+                color: AppColors.neutralDarkActive,
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
   }
 
   Widget _emptyFilter() {
+    // بدون أي تقييم: رسالة عامة، وإلا الفلتر فارغ ضمن المحمّل
+    final none = _items.isEmpty;
+    return _messageCard(
+      none
+          ? 'لا توجد تقييمات بعد'
+          : _hasMore
+          ? 'لا توجد تقييمات بهذا التصنيف ضمن ما تم تحميله'
+          : 'لا توجد تقييمات بهذا التصنيف',
+    );
+  }
+
+  Widget _messageCard(String text) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: providerCardDecoration(),
-      child: const Text(
-        'لا توجد تقييمات بهذا التصنيف',
+      child: Text(
+        text,
         textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 13, color: AppColors.neutralDark),
+        style: const TextStyle(fontSize: 13, color: AppColors.neutralDark),
       ),
+    );
+  }
+
+  /// فشل التحميل الأول: رسالة وزر إعادة المحاولة
+  Widget _failedCard() {
+    return Column(
+      children: [
+        _messageCard('تعذّر تحميل التقييمات. تأكد من الاتصال وحاول مرة أخرى.'),
+        const SizedBox(height: 8),
+        AppButton(
+          height: 44,
+          fontSize: 13,
+          text: 'إعادة المحاولة',
+          backgroundColor: AppColors.white,
+          foregroundColor: AppColors.primary700,
+          borderColor: AppColors.border,
+          onPressed: _loadFirst,
+        ),
+      ],
     );
   }
 
@@ -291,36 +415,45 @@ class _ProviderReviewsScreenState extends State<ProviderReviewsScreen> {
   // ───────────────────────── البناء ─────────────────────────
   @override
   Widget build(BuildContext context) {
-    final all = _visible;
-    final list = all.take(_shown).toList();
-    final hasMore = all.length > _shown;
+    // الملخص يتحدّث مباشرة من مستند المقدم
+    return ValueListenableBuilder<RatingSummary>(
+      valueListenable: ProviderReviewsRepository.summary,
+      builder: (context, summary, _) => _content(summary),
+    );
+  }
+
+  Widget _content(RatingSummary summary) {
+    final list = _visible;
 
     return ProviderSubScaffold(
       title: 'تقييمات المرضى',
       children: [
-        _summaryCard(),
+        _summaryCard(summary),
         const SizedBox(height: 16),
         _filtersRow(),
         const SizedBox(height: 16),
-        if (list.isEmpty)
+        if (_loading)
+          _messageCard('جارٍ تحميل التقييمات...')
+        else if (_failed)
+          _failedCard()
+        else if (list.isEmpty)
           _emptyFilter()
         else
           for (var i = 0; i < list.length; i++) ...[
             if (i > 0) const SizedBox(height: 8),
             _reviewCard(list[i]),
           ],
-        // يظهر فقط إذا في تقييمات لسا ما انعرضت
-        if (hasMore) ...[
+        // يظهر فقط إذا في تقييمات بـ Firestore لسا ما تحمّلت
+        if (!_loading && !_failed && _hasMore) ...[
           const SizedBox(height: 16),
           AppButton(
             height: 44,
             fontSize: 13,
-            text: 'عرض المزيد',
+            text: _loadingMore ? 'جارٍ التحميل...' : 'عرض المزيد',
             backgroundColor: AppColors.white,
             foregroundColor: AppColors.primary700,
             borderColor: AppColors.border,
-            // 🔥 لاحقاً: تحميل الصفحة التالية من Firebase
-            onPressed: () => setState(() => _shown += _pageSize),
+            onPressed: _loadingMore ? null : _loadMore,
           ),
         ],
         const SizedBox(height: 16),
